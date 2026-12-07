@@ -1,0 +1,1447 @@
+"""Checks for the phase 1 core, run on COPIES of the test saves.
+
+    python tests\\test_core.py
+"""
+
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fleet_manager import fleet, ledger, sii, storage  # noqa: E402
+from fleet_manager.savegame import SaveGame  # noqa: E402
+
+SCRIPTS = ROOT.parent / "scripting_folder"
+ATS_FLEET = SCRIPTS / "Decrypted_larger_save"
+ATS_SMALL = SCRIPTS / "Decrypted_current"
+ETS2 = ROOT / "test_saves" / "ets2_slot4"
+
+failures = 0
+
+
+def check(cond, msg):
+    global failures
+    print(("  ok   " if cond else "  FAIL ") + msg)
+    if not cond:
+        failures += 1
+
+
+def copy_slot(src, work):
+    dst = Path(work) / src.name
+    dst.mkdir()
+    for f in src.iterdir():
+        if f.is_file():
+            name = f.name.replace(".decoded", "")
+            shutil.copy2(f, dst / name)
+    return dst
+
+
+def chain(doc, name):
+    out = []
+    while name in doc and name != "null":
+        out.append(name)
+        name = doc[name].get("slave_trailer", "null")
+    return out
+
+
+def test_roundtrip(path, game):
+    print(f"\n== round trip {path.name}")
+    s = SaveGame(path, game)
+    same = s.doc.text() == s.original_text
+    check(same or s.normalised, "unedited text is reproduced (or only whitespace differs)")
+    return s
+
+
+def test_trucks(work):
+    print("\n== trucks (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    tpl = s.templates("truck")[0]
+    owned = [g for g in s.garages() if g.owned]
+    # make room: empty three slots of three garages
+    targets = owned[:3]
+    for g in targets:
+        u = s.doc[g.name]
+        veh, drv = u.get_array("vehicles"), u.get_array("drivers")
+        for i in range(len(veh)):
+            if veh[i] != "null" and drv[i] != s.player_driver:
+                pl_trucks = s.player.get_array("trucks")
+                logs = s.player.get_array("truck_profit_logs")
+                k = pl_trucks.index(veh[i])
+                del pl_trucks[k], logs[k]
+                s.player.set_array("trucks", pl_trucks)
+                s.player.set_array("truck_profit_logs", logs)
+                veh[i] = "null"
+                break
+        u.set_array("vehicles", veh)
+    base = fleet.validate(s)
+    n_before = len(s.player.get_array("trucks"))
+    expect = sum(len(g.free_slots()) for g in s.garages() if g.name in {t.name for t in targets})
+    order = fleet.plan_trucks(s, tpl.unit, [g.name for g in targets], None)
+    check(order.count == expect and not order.shortfall, f"'fill' finds all {expect} free slots (got {order.count})")
+    check(len({g for g, _ in order.placements}) == 3, "spread over all 3 garages")
+    made = fleet.apply(s, order)
+    check(len(s.player.get_array("trucks")) == n_before + expect, f"player.trucks grew by {expect}")
+    src = s.doc[tpl.unit]
+    for m in made:
+        u = s.doc[m]
+        check(len(u.get_array("accessories")) == len(src.get_array("accessories")), f"{m}: same part count")
+        check(s.price(m) == tpl.price, f"{m}: same price {tpl.price:,}")
+        check(not set(u.get_array("accessories")) & set(src.get_array("accessories")), f"{m}: own parts")
+        check(u.get("odometer") == "0" and u.get("engine_wear") == "0", f"{m}: 0 km, no wear")
+        check(u.get("purchase_time") == s.game_time, f"{m}: purchase_time = game_time")
+    plates = [s.doc[x].get("license_plate") for x in s.player.get_array("trucks")]
+    check(len(set(plates)) == len(plates), "all truck plates unique")
+    print("     template plate", src.get("license_plate"), "-> clones",
+          [s.doc[m].get("license_plate") for m in made])
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+
+    # spread N over more than one round, and shortfall
+    order = fleet.plan_trucks(s, tpl.unit, [g.name for g in targets], 4)
+    check(order.count == 0 and order.shortfall == 4, "full garages -> shortfall reported")
+
+    # write, reload, check
+    s.slot_dir = slot
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(s2.doc.text() == s.doc.text(), "written file reloads identically")
+    check(not [p for p in fleet.validate(s2) if p not in base], "reloaded save passes checks")
+
+
+def test_buy_upgrade(work):
+    print("\n== buying garages (ATS small save)")
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    tpl = s.templates("truck")[0]
+    unowned = [g for g in s.garages() if not g.owned and not g.vehicles][:2]
+    order = fleet.plan_trucks(s, tpl.unit, [g.name for g in unowned], 7, buy_upgrade=True)
+    check(order.count == 7 and sorted(order.buy) == sorted(g.name for g in unowned),
+          f"7 trucks into 2 bought garages (buy={order.buy})")
+    from collections import Counter
+    c = Counter(g for g, _ in order.placements)
+    check(sorted(c.values()) == [3, 4], f"spread evenly {dict(c)}")
+    fleet.apply(s, order)
+    for g in unowned:
+        u = s.doc[g.name]
+        check(u.get("status") == "3" and len(u.get_array("vehicles")) == 5 and len(u.get_array("drivers")) == 5,
+              f"{g.city}: now large, 5 slots")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+    order = fleet.plan_trucks(s, tpl.unit, [unowned[0].name], 1, buy_upgrade=False)
+    check(order.shortfall == 0 and order.count == 1, "bought garage has a free slot left")
+
+
+def test_trailers(work):
+    print("\n== trailers incl. doubles (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    ts = s.templates("trailer")
+    double = next(t for t in ts if s.doc[t.unit].get("slave_trailer") != "null")
+    owned = [g.name for g in s.garages() if g.owned][:4]
+    n_tr = len(s.player.get_array("trailers"))
+    n_defs = len(s.player.get_array("trailer_defs"))
+    order = fleet.plan_trailers(s, double.unit, owned, 3, outside_region=True)
+    made = fleet.apply(s, order)
+    check(len(made) == 12, "12 trailers made (3 x 4 garages)")
+    check(len(s.player.get_array("trailers")) == n_tr + 12, "player.trailers +12 (slaves not listed)")
+    check(len(s.player.get_array("trailer_defs")) == n_defs, "trailer_def shared, not copied")
+    src_chain = chain(s.doc, double.unit)
+    for m in made[:2]:
+        ch = chain(s.doc, m)
+        check(len(ch) == len(src_chain) and not set(ch) & set(src_chain), f"{m}: own slave chain of {len(ch)}")
+        check(s.price(m) == double.price, f"{m}: same price {double.price:,}")
+        check(s.doc[m].get("trailer_definition") == s.doc[double.unit].get("trailer_definition"),
+              f"{m}: same trailer_definition")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+    unowned = [g.name for g in s.garages() if not g.owned][:1]
+    o = fleet.plan_trailers(s, double.unit, unowned, 2, buy=False, outside_region=True)
+    check(o.count == 0 and o.shortfall == 2, "unowned garage skipped without buy")
+
+
+def test_trailer_set(work):
+    print("\n== trailer set: one of each kind into several garages (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    ts = s.templates("trailer")
+    kinds = fleet.one_of_each(s, ts)
+    check(sum(n for _, n in kinds) == len(ts), f"{len(ts)} trailers -> {len(kinds)} kinds, none lost")
+    check(len({fleet.trailer_config(s, t.unit) for t, _ in kinds}) == len(kinds), "each kind once")
+    units = [t.unit for t, _ in kinds][:3]
+    if len(units) < 2:
+        units = [ts[0].unit, ts[0].unit]
+    owned = [g.name for g in s.garages() if g.owned][:2]
+    order = fleet.plan_trailers(s, units, owned, 2, outside_region=True)
+    price = sum(s.price(u) for u in units)
+    check(order.count == len(units) * 2 * len(owned), f"{order.count} trailers = {len(units)} kinds x 2 x {len(owned)} garages")
+    check(order.total == price * 2 * len(owned), "value = set price x placements")
+    money0 = s.money
+    s.bank.set("money_account", str(order.grand_total + 5))
+    before = {g: len(s.doc[g].get_array("trailers")) for g in owned}
+    made = fleet.apply(s, order, charge=True)
+    check(len(made) == order.count, f"{len(made)} made")
+    check(s.money == 5, "charged the whole set")
+    for g in owned:
+        check(len(s.doc[g].get_array("trailers")) == before[g] + 2 * len(units), f"{g}: +{2 * len(units)}")
+    configs = {fleet.trailer_config(s, u) for u in units}
+    check({fleet.trailer_config(s, m) for m in made} == configs, "copies have the same configurations")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+    one = fleet.plan_trailers(s, [units[0]], owned, 1, outside_region=True)
+    check(one.items == [(units[0], s.price(units[0]))] and one.count == len(owned), "a one-item list = a single trailer")
+
+
+def test_per_garage(work):
+    from collections import Counter
+    print("\n== trucks per garage (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    tpl = s.templates("truck")[0]
+    gs = [g for g in s.garages() if g.owned]
+    roomy = [g.name for g in gs if len(g.free_slots()) >= 2][:3]
+    o = fleet.plan_trucks(s, tpl.unit, roomy, per_garage=2)
+    c = Counter(g for g, _ in o.placements)
+    check(o.count == 2 * len(roomy) and set(c.values()) == {2}, f"2 in each of {len(roomy)} garages")
+    check(o.total == o.count * o.unit_price, "same unit price as 'in total'")
+    tight = [g for g in gs if 0 < len(g.free_slots()) < 5][:1]
+    if tight:
+        g = tight[0]
+        o = fleet.plan_trucks(s, tpl.unit, [g.name], per_garage=5)
+        free = len(g.free_slots())
+        check(o.count == free and o.shortfall == 5 - free, f"{g.name}: {free} fit, {5 - free} short")
+    o2 = fleet.plan_trucks(s, tpl.unit, roomy, count=len(roomy))
+    check(o2.count == len(roomy) and set(Counter(g for g, _ in o2.placements).values()) == {1},
+          "'in total' = count spread one each")
+
+
+def test_sell(work):
+    print("\n== bulk sell trucks and trailers (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    pl = s.player
+    trucks = s.templates("truck")
+    yours = [t.unit for t in trucks if t.role]
+    driven = {v for g in s.garages() for v, d in zip(g.vehicles, g.drivers)
+              if v != "null" and d != "null" and d != s.player_driver}
+    pick = [t.unit for t in trucks if not t.role][:6]
+    o = fleet.plan_sell(s, "truck", yours + pick)
+    check(o.count == len(pick) and len(o.skipped) == len(yours), f"{len(yours)} own truck(s) refused")
+    check(o.total == sum(round(s.price(u) * 0.6) for u in pick), "sale value = 60% of the price")
+    left = o.drivers_left
+    check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
+    n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money
+    parts = {a for u in pick for a in s.doc[u].get_array("accessories")}
+    fleet.apply_sell(s, o, charge=True)
+    check(len(pl.get_array("trucks")) == n_tr - len(pick), f"player.trucks -{len(pick)}")
+    check(len(pl.get_array("truck_profit_logs")) == len(pl.get_array("trucks")), "profit logs match")
+    check(len(pl.get_array("drivers")) == n_dr, "drivers kept")
+    check(not any(u in s.doc for u in pick) and not any(a in s.doc for a in parts), "units and parts deleted")
+    check(all(v not in pick for g in s.garages() for v in g.vehicles), "garage slots emptied")
+    check(s.money == money0 + o.total, "Charge mode: sale value paid into the bank")
+    # trailers: a double (slaves go too); a trailer an AI driver uses
+    ts = s.templates("trailer")
+    double = next(t.unit for t in ts if not t.role and s.doc[t.unit].get("slave_trailer") != "null")
+    used_by = {s.doc[d].get("assigned_trailer") for d in pl.get_array("drivers") if d in s.doc}
+    assigned = next(t.unit for t in ts if not t.role and t.unit in used_by and t.unit != double)
+    sl = chain(s.doc, double)
+    n_tl, money0 = len(pl.get_array("trailers")), s.money
+    o = fleet.plan_sell(s, "trailer", [double, assigned])
+    fleet.apply_sell(s, o)
+    check(len(pl.get_array("trailers")) == n_tl - 2, "player.trailers -2")
+    check(len(pl.get_array("trailer_utilization_logs")) == n_tl - 2, "utilization logs match")
+    check(not any(u in s.doc for u in sl), f"double's chain of {len(sl)} deleted")
+    check(assigned not in {s.doc[d].get("assigned_trailer") for d in pl.get_array("drivers") if d in s.doc},
+          "AI driver's assigned_trailer cleared")
+    check(s.money == money0, "Free mode: bank not changed")
+    still = {s.doc[t].get("trailer_definition") for t in pl.get_array("trailers")}
+    check(all(d in still or d not in s.doc for d in pl.get_array("trailer_defs")) and
+          still - {"null"} <= set(pl.get_array("trailer_defs")) | still, "trailer_defs in use kept")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(not [p for p in fleet.validate(s2) if p not in base], "written + reloaded save passes checks")
+
+
+def test_purchase_record(work):
+    print("\n== purchase record: Free-mode buys sell for 0 (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    gs = [g.name for g in s.garages() if g.owned and len(g.free_slots()) >= 2][:1]
+    free = fleet.apply(s, fleet.plan_trucks(s, tpl.unit, gs, count=1))
+    s.bank.set("money_account", str(10 ** 9))
+    paid_order = fleet.plan_trucks(s, tpl.unit, gs, count=1, unit_price=100000)
+    paid = fleet.apply(s, paid_order, charge=True)
+    ttpl = next(t for t in s.templates("trailer") if not t.role)
+    ftrl = fleet.apply(s, fleet.plan_trailers(s, ttpl.unit, gs, 1, outside_region=True))
+    stored = ledger.lookup(SaveGame(slot, "ATS"))
+    check(not any(ledger.plate_of(s, u) in stored for u in free + paid + ftrl), "nothing stored before Write save")
+    o = fleet.plan_sell(s, "truck", free + paid + [tpl.unit])
+    v = dict(o.units)
+    check(v[free[0]] == 0 and o.record[free[0]] == "free", "free truck (not written yet) sells for 0")
+    check(v[paid[0]] == 60000 and o.record[paid[0]] == "paid", "charged truck sells for 60% of what was paid")
+    check(v[tpl.unit] == round(s.price(tpl.unit) * 0.6) and tpl.unit not in o.record,
+          "game-bought truck: 60% of its price")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")  # the game renames _nameless ids on save: plates carry the record
+    rec = ledger.lookup(s2)
+    check(rec.get(ledger.plate_of(s2, free[0])) == ("free", 0), "written: free truck on record by plate")
+    check(rec.get(ledger.plate_of(s2, paid[0])) == ("charge", 100000), "written: charged truck on record")
+    check(rec.get(ledger.plate_of(s2, ftrl[0])) == ("free", 0), "written: free trailer on record")
+    o = fleet.plan_sell(s2, "trailer", ftrl)
+    check(o.total == 0, "free trailer sells for 0")
+    money0 = s2.money
+    o = fleet.plan_sell(s2, "truck", free)
+    fleet.apply_sell(s2, o, charge=True)
+    check(s2.money == money0, "Charge-mode sale of a free truck pays nothing")
+    plate = ledger.plate_of(s, free[0])
+    storage.write_save(s2)
+    check(plate not in ledger.lookup(SaveGame(slot, "ATS")), "sold truck leaves the record once written")
+    check(not [p for p in fleet.validate(s2) if p not in base], "save passes checks")
+
+
+def test_drivers(work):
+    print("\n== AI drivers: idle drivers get trucks, hire from the pool (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    pl, eco = s.player, s.economy
+    owned = [g.name for g in s.garages() if g.owned]
+    sold = [t.unit for t in s.templates("truck") if not t.role][:10]
+    fleet.apply_sell(s, fleet.plan_sell(s, "truck", sold))       # 10 idle drivers
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    fleet.apply(s, fleet.plan_trucks(s, tpl.unit, owned, count=40, buy_upgrade=True))  # 40 without
+    before = fleet.driver_counts(s)
+    pool = fleet.driver_pool(s)
+    check(before["no_driver"] >= 30 and before["no_truck"] >= 8, f"set up: {before}")
+    o = fleet.plan_drivers(s, [g.name for g in s.garages() if g.owned])
+    check(len(o.moves) == before["no_truck"], f"{len(o.moves)} idle drivers paired")
+    want = before["no_driver"] - len(o.moves)
+    check(len(o.hires) == min(want, len(pool)) and o.short == max(0, want - len(pool)),
+          f"{len(o.hires)} hired, {o.short} short (pool {len(pool)})")
+    check([d for _, _, d in o.hires] == pool[:len(o.hires)], "most experienced drivers first")
+    n_drv, money0 = len(pl.get_array("drivers")), s.money
+    n_ev = len(doc_q := s.doc[eco.get("event_queue")].get_array("data"))
+    fleet.apply_drivers(s, o, charge=True)
+    after = fleet.driver_counts(s)
+    check(after["no_truck"] == 0 and after["no_driver"] == o.short, f"after: {after}")
+    check(len(pl.get_array("drivers")) == n_drv + len(o.hires), "player.drivers grew")
+    check(all(len(pl.get_array(k)) == len(pl.get_array("drivers")) for k in
+              ("driver_flags", "driver_readiness_timer", "driver_undrivable_truck_timers")), "driver arrays match")
+    check(not set(pl.get_array("drivers")) & set(eco.get_array("driver_pool")), "hired drivers left the pool")
+    check(s.money == money0 - 1500 * len(o.hires), "hiring fee 1,500 each in Charge mode")
+    g, slot_i, d = o.hires[0]
+    u = s.doc[d]
+    check(u.get("hometown") == g.split(".", 1)[1] and u.get("state") == "1", f"{d}: hometown {u.get('hometown')}, idle")
+    q = s.doc[eco.get("event_queue")].get_array("data")
+    check(len(q) == n_ev + len(o.hires) and len(doc_q) == n_ev, "one wake-up event per hire")
+    check(all(int(s.doc[a].get("time")) <= int(s.doc[b].get("time")) for a, b in zip(q, q[1:])), "event queue still sorted")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new validation problems")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(fleet.driver_counts(s2) == after and not [p for p in fleet.validate(s2) if p not in base],
+          "written + reloaded")
+
+
+def test_driver_gender(work):
+    print("\n== AI drivers: women only / men only (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    check(fleet.driver_name(s, "driver.10") == "Sophie I." and fleet.driver_gender(s, "driver.10") == "F",
+          "driver.10 = Sophie I., female (game's driver_names.sii)")
+    check(fleet.driver_gender(s, "driver.3") == "M", "driver.3 = male")
+    owned = [g.name for g in s.garages() if g.owned]
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    fleet.apply(s, fleet.plan_trucks(s, tpl.unit, owned, count=40, buy_upgrade=True))
+    women = fleet.driver_pool(s, "F")
+    o = fleet.plan_drivers(s, owned, gender="F")
+    check(o.hires and all(fleet.driver_gender(s, d) == "F" for _, _, d in o.hires), f"{len(o.hires)} hired, all women")
+    need = fleet.driver_counts(s, owned)["no_driver"] - len(o.moves)  # idle drivers get trucks first
+    check(len(o.hires) == len(women) and o.short == need - len(women), f"pool had {len(women)} women, {o.short} short")
+    fleet.apply_drivers(s, o)
+    o = fleet.plan_drivers(s, owned, gender="M")
+    check(all(fleet.driver_gender(s, d) == "M" for _, _, d in o.hires) and o.hires, f"then {len(o.hires)} men")
+    fleet.apply_drivers(s, o)
+    check(not fleet.driver_pool(s, "F") and fleet.driver_counts(s)["pool_f"] == 0, "no women left in the pool")
+
+
+def test_city_sort(work):
+    names = ["Zürich", "Łódź", "Örebro", "Ålesund", "Lleida", "London", "Olsztyn", "Algeciras", "Šiauliai", "Sines"]
+    got = sorted(names, key=fleet.name_key)
+    check(got == ["Ålesund", "Algeciras", "Lleida", "Łódź", "London", "Olsztyn", "Örebro", "Šiauliai", "Sines", "Zürich"],
+          "accented cities sort by their letter")
+    check(fleet.name_key("lodz") in fleet.name_key("Łódź"), "search ignores accents")
+
+
+def test_driver_rating(work):
+    print("\n== AI drivers: rating, skills, pick by rating (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    check(fleet.RATINGS == [0.8, 1.7, 2.5, 3.3, 4.2, 5.0], "ratings 0.8 ... 5.0")
+    d = fleet.driver_pool(s)[0]
+    u = s.doc[d]
+    for f, _ in fleet.SKILLS:
+        u.set(f, "0")
+    u.set("urgent", "2")
+    check(fleet.driver_rating(s, d) == 1.7, "best skill 2 -> rating 1.7")
+    u.set("adr", "7")  # 3 ADR classes (bits) count as skill level 3
+    check(fleet.driver_skills(s, d)["adr"] == 3 and fleet.driver_rating(s, d) == 2.5, "ADR bit mask 7 = 3 -> 2.5")
+    u.set("long_dist", "6")
+    check(fleet.driver_rating(s, d) == 5.0, "skill 6 -> 5.0")
+    pool = fleet.driver_pool(s)
+    check(all(fleet.driver_xp(s, a) >= fleet.driver_xp(s, b) for a, b in zip(pool, pool[1:])), "default: most XP first")
+    best = fleet.driver_pool(s, pick={"sort": "rating"})
+    check(best[0] == d and all(fleet.driver_rating(s, a) >= fleet.driver_rating(s, b) for a, b in zip(best, best[1:])),
+          "sort 'rating': highest rating first")
+    hi = fleet.driver_pool(s, pick={"rating": 2.5})
+    check(d in hi and all(fleet.driver_rating(s, x) >= 2.5 for x in hi), f"rating 2.5+: {len(hi)}")
+    ld = fleet.driver_pool(s, pick={"skills": {"long_dist": 6, "adr": 3}})
+    check(ld == [d], "skills Long distance 6 + ADR 3: only the one")
+    owned = [g.name for g in s.garages() if g.owned]
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    fleet.apply(s, fleet.plan_trucks(s, tpl.unit, owned, count=5, buy_upgrade=True))
+    o = fleet.plan_drivers(s, owned, pair=False, pick={"rating": 5.0})
+    check([x for _, _, x in o.hires] == [d] and o.short == fleet.driver_counts(s, owned)["no_driver"] - 1,
+          f"plan with rating 5.0: 1 hired, {o.short} short")
+    fleet.apply_drivers(s, o)
+    h = {r["driver"]: r for r in fleet.hired_drivers(s)}
+    check(d in h and h[d]["rating"] == 5.0 and h[d]["truck"] and h[d]["garage"] == o.hires[0][0],
+          "hired_drivers lists the new one with its garage, truck and rating")
+    check(len(h) == fleet.driver_counts(s)["hired"], f"hired_drivers = {len(h)} = hired count")
+    check(not fleet.validate(s), "save still valid")
+
+
+def test_agency_hire(work):
+    print("\n== AI drivers: hiring from the recruitment agencies (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    eco = s.economy
+    pool, offers = eco.get_array("driver_pool"), eco.get_array("drivers_offer")
+    n_rec = len(eco.get_array("unlocked_recruitments"))
+    check(len(offers) == n_rec, f"{len(offers)} offers = {n_rec} agencies")
+    c = fleet.driver_counts(s)
+    check(c["pool"] == len(pool) and c["offers"] == len(offers) and c["hireable"] == len(pool) + len(offers),
+          f"hireable {c['hireable']} = pool {c['pool']} + agencies {c['offers']}")
+    check(len(fleet.driver_pool(s, agencies=False)) == len(pool), "agencies=False = the free pool only")
+    # one agency driver while the pool still has drivers: its offer slot is refilled from the pool
+    d = offers[3]
+    owned = [g.name for g in s.garages() if g.owned]
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    fleet.apply(s, fleet.plan_trucks(s, tpl.unit, owned, count=60, buy_upgrade=True))
+    o = fleet.DriverOrder()
+    g = next(g for g in s.garages() if g.owned and any(v != "null" and x == "null" and i != g.player_slot
+                                                         for i, (v, x) in enumerate(zip(g.vehicles, g.drivers))))
+    seat = next(i for i, (v, x) in enumerate(zip(g.vehicles, g.drivers)) if v != "null" and x == "null" and i != g.player_slot)
+    o.hires.append((g.name, seat, d))
+    fleet.apply_drivers(s, o)
+    after = eco.get_array("drivers_offer")
+    check(after[3] == pool[0] and len(after) == n_rec and eco.get_array("driver_pool") == pool[1:],
+          f"offer slot refilled with the first pool driver ({pool[0]}), list length kept")
+    # then hire everyone: offer slots become null once the pool is empty
+    o = fleet.plan_drivers(s, owned, pair=False)
+    fleet.apply_drivers(s, o)
+    after = eco.get_array("drivers_offer")
+    check(not eco.get_array("driver_pool") and len(after) == n_rec and set(after) == {"null"},
+          f"{len(o.hires)} hired: pool empty, all {n_rec} offer slots null")
+    check(fleet.driver_counts(s)["hireable"] == 0 and not fleet.validate(s), "nobody left to hire, save valid")
+
+
+def test_dismiss_relocate(work):
+    print("\n== AI drivers: dismiss, relocate, skill training (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    pl, eco = s.player, s.economy
+    rows = fleet.hired_drivers(s)
+    idle = [r["driver"] for r in rows if s.doc[r["driver"]].get("state") == "1"]
+    busy = [r["driver"] for r in rows if s.doc[r["driver"]].get("state") != "1"]
+    check(len(idle) >= 3, f"{len(idle)} idle drivers to work with")
+    if busy:
+        check("on a job" in fleet.can_change_driver(s, busy[0]), "a driver on a job can't be changed")
+        try:
+            fleet.dismiss_drivers(s, [busy[0]])
+            check(False, "dismissing a working driver is refused")
+        except ValueError:
+            check(True, "dismissing a working driver is refused (nothing changed)")
+    d1, d2, d3 = idle[:3]
+    g1, s1 = fleet.driver_garage(s, d1)
+    truck = s.doc[g1].get_array("vehicles")[s1]
+    n_hired, n_pool = len(pl.get_array("drivers")), len(eco.get_array("driver_pool"))
+    q = s.doc[eco.get("event_queue")]
+    events = [e for e in q.get_array("data") if s.doc[e].get("unit_link") in (d1, d2)]
+    fleet.dismiss_drivers(s, [d1, d2])
+    check(len(pl.get_array("drivers")) == n_hired - 2 and d1 not in pl.get_array("drivers"), "2 left player.drivers")
+    check(all(len(pl.get_array(k)) == n_hired - 2 for k in fleet._PARALLEL if pl.get(k) is not None),
+          "parallel driver arrays shortened too")
+    check(eco.get_array("driver_pool")[-2:] == [d1, d2] and len(eco.get_array("driver_pool")) == n_pool + 2,
+          "both back at the end of the pool")
+    check(s.doc[g1].get_array("drivers")[s1] == "null" and s.doc[g1].get_array("vehicles")[s1] == truck,
+          "garage seat empty, truck stays")
+    check(s.doc[d1].get("state") == "2147483649" and s.doc[d1].get("training_policy") == "0",
+          "state 0x80000001 + training 0, like the game")
+    check(events and not any(e in s.doc for e in events) and not set(events) & set(q.get_array("data")),
+          f"their {len(events)} waiting event(s) removed")
+    src, _ = fleet.driver_garage(s, d3)
+    dest = next(g.name for g in s.garages() if g.owned and g.name != src and fleet.driver_slots(s, g.name))
+    seat = fleet.driver_slots(s, dest)[0]
+    fleet.relocate_drivers(s, [d3], dest)
+    city = dest.split(".", 1)[1]
+    check(fleet.driver_garage(s, d3) == (dest, seat) and s.doc[d3].get("hometown") == city
+          and s.doc[d3].get("current_city") == city, f"moved to {dest} seat {seat}, hometown + current_city")
+    full = next((g.name for g in s.garages() if g.owned and g.name != dest and not fleet.driver_slots(s, g.name)), None)
+    if full:
+        try:
+            fleet.relocate_drivers(s, [d3], full)
+            check(False, "moving into a full garage is refused")
+        except ValueError:
+            check(fleet.driver_garage(s, d3)[0] == dest, "moving into a full garage is refused")
+    fleet.set_training(s, [d3], "0")
+    check(s.doc[d3].get("training_policy") == "0", "training set to Random (0)")
+    check(sorted(fleet.TRAINING) == [str(n) for n in range(8)] and fleet.TRAINING["2"] == "ADR"
+          and fleet.TRAINING["3"] == "Long Distance", "8 training choices, numbers as the game saves them")
+    fleet.set_hire_training(s, "6")
+    check(s.economy.get("default_training_policy") == "jit" and fleet.hire_training(s) == "6",
+          "new-hire training saved by name (jit)")
+    # dismissed drivers can be hired again
+    order = fleet.plan_drivers(s, [g1], pair=False)
+    check(d1 in [x for _, _, x in order.hires] or d2 in [x for _, _, x in order.hires] or order.short == 0,
+          "a dismissed driver can be hired again")
+    fleet.apply_drivers(s, order)
+    check(all(s.doc[x].get("state") == "1" for _, _, x in order.hires), "re-hired drivers are idle (state 1)")
+    check(all(s.doc[x].get("training_policy") == "6" for _, _, x in order.hires),
+          "hires get the new-hire training (6), like the game")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:2]}")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(s2.doc.text() == s.doc.text() and not [p for p in fleet.validate(s2) if p not in base],
+          "written save reloads identically and passes checks")
+
+
+def test_buy_with_drivers(work):
+    print("\n== buy trucks + hire drivers for them in one go (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    owned = [g.name for g in s.garages() if g.owned]
+    tpl = next(t for t in s.templates("truck") if not t.role)
+    idle = fleet.driver_counts(s)["no_truck"]           # idle drivers already in free slots
+    pool = len(fleet.driver_pool(s))
+    s.bank.set("money_account", str(10 ** 9))
+    o = fleet.plan_trucks(s, tpl.unit, owned, count=40, buy_upgrade=True, unit_price=100000)
+    o.drivers = fleet.plan_drivers_for(s, o.placements)
+    d = o.drivers
+    check(d.ready + len(d.hires) + d.short == o.count, f"{o.count} trucks: {d.ready} idle driver, "
+          f"{len(d.hires)} hired, {d.short} short")
+    check(len(d.hires) == min(pool, o.count - d.ready), f"pool of {pool} used")
+    check(d.ready <= idle, "idle drivers counted")
+    check(o.grand_total == o.total + o.garage_cost + 1500 * len(d.hires), "fee in the order total")
+    money0 = s.money
+    fleet.apply(s, o, charge=True)
+    check(s.money == money0 - o.grand_total, "Charge mode: trucks + garages + drivers paid once")
+    by = {g.name: g for g in s.garages()}
+    staffed = sum(by[g].drivers[i] != "null" for g, i in o.placements)
+    check(staffed == d.ready + len(d.hires), f"{staffed} new trucks have a driver")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new validation problems")
+
+
+def test_copy_from_save(work):
+    print("\n== copy trucks and trailers from another save (ATS fleet save -> small save)")
+    src = SaveGame(ATS_FLEET, "ATS")  # read only: nothing is written to the source
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    src_text = src.doc.text()
+    owned = [g.name for g in s.garages() if g.owned]
+    t800 = next(t.unit for t in src.templates("truck") if "t800" in src.doc[t.unit].get("data_path", "")
+                or any("t800" in src.doc[a].get("data_path", "") for a in src.doc[t.unit].get_array("accessories")
+                       if a in src.doc))
+    order = fleet.plan_trucks(s, t800, owned, 2, source=src)
+    check(order.count == 2 and order.unit_price == src.price(t800), "2 trucks priced from the other save")
+    unk = fleet.unknown_parts(src, s, [t800])
+    check(any("t800" in k for k in unk), "the t800 mod parts are flagged")
+    check(fleet.mods_missing(src, s), "mods the other save uses are listed")
+    trucks0 = len(s.player.get_array("trucks"))
+    made = fleet.apply(s, order, charge=False)
+    check(len(s.player.get_array("trucks")) == trucks0 + 2, "+2 trucks")
+    check(all(m in s.doc for m in made), "copies live in this save")
+    dbl = next(t.unit for t in src.templates("trailer") if len(chain(src.doc, t.unit)) > 1)
+    defs0 = len(list(s.doc.of_type("trailer_def")))
+    torder = fleet.plan_trailers(s, dbl, owned[:1], 2, source=src, outside_region=True)
+    tmade = fleet.apply(s, torder, charge=False)
+    check(len(tmade) == 2, "2 double trailers copied")
+    tdefs = {s.doc[m].get("trailer_definition") for m in tmade}
+    check(len(tdefs) == 1 and all(d in s.doc for d in tdefs), "the copies share one trailer_def in this save")
+    check(len(list(s.doc.of_type("trailer_def"))) <= defs0 + 1, "the trailer_def is copied at most once")
+    check(len(chain(s.doc, tmade[0])) == len(chain(src.doc, dbl)), "the whole double is copied")
+    new = [p for p in fleet.validate(s) if p not in base]
+    check(not new, f"no new validation problems {new[:3]}")
+    check(src.doc.text() == src_text, "the source save is untouched")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(len(s2.player.get_array("trucks")) == trucks0 + 2, "written and reloaded")
+    new = [p for p in fleet.validate(s2) if p not in base]
+    check(not new, f"reloaded save is clean {new[:3]}")
+
+
+def test_mods(work):
+    print("\n== mods: find the mod a part is in, switch it on for the profile on write")
+    import zipfile
+    from fleet_manager import mods
+    work = Path(work)
+    part = "/def/vehicle/truck/x.test/paint_job/skin1.sii"
+    z = work / "skin_pack.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("manifest.sii", 'SiiNunit\n{\nmod_package : .p {\n display_name: "Test Skin Pack"\n}\n}\n')
+        f.writestr(part.strip("/"), "SiiNunit\n{\n}\n")
+    folder_mod = work / "other_mod"
+    (folder_mod / "def").mkdir(parents=True)
+    inst = {"skin_pack": mods.Mod("skin_pack", z), "other_mod": mods.Mod("other_mod", folder_mod)}
+    found, missing = mods.find_mods("ATS", [part, "/def/nowhere.sii"], (), inst)
+    check(found == {"skin_pack": [part]} and missing == ["/def/nowhere.sii"], "part found in the zip mod, the other one missing")
+    check(mods.mod_name(inst["skin_pack"]) == "Test Skin Pack", "name read from manifest.sii")
+    check(mods.workshop_key(1378683697) == "mod_workshop_package.00000000522D0B31", "Workshop key = id as 16 hex digits")
+    prof = work / "54657374"  # profile folder name = hex of the profile name
+    (prof / "save").mkdir(parents=True)
+    (prof / "profile.sii").write_text('SiiNunit\n{\nuser_profile : _nameless.1.2.3 {\n active_mods: 1\n'
+                                      ' active_mods[0]: "old_mod|Old Mod"\n customization: 600\n}\n}\n',
+                                      encoding="utf-8")
+    slot = copy_slot(ATS_SMALL, prof / "save")
+    s = SaveGame(slot, "ATS")
+    check(mods.profile_dir(s) == prof, "profile folder found from the slot")
+    check(mods.active_mods(prof) == ["old_mod|Old Mod"], "profile mod list read")
+    mods.queue(s, ["skin_pack|Test Skin Pack", "old_mod|Old Mod"])
+    check("skin_pack" in mods.deps_of(s), "save's own mod list (info.sii) gets the mod")
+    check(mods.active_mods(prof) == ["old_mod|Old Mod"], "profile untouched before Write save")
+    old = storage.BACKUP_DIR
+    storage.BACKUP_DIR = work / "backups"
+    try:
+        storage.write_save(s)
+    finally:
+        storage.BACKUP_DIR = old
+    added, bak = s.mods_written
+    check(added == ["skin_pack|Test Skin Pack"], "only the mod that wasn't on is added")
+    check(mods.active_mods(prof) == ["old_mod|Old Mod", "skin_pack|Test Skin Pack"],
+          "added at the top of the game's list = the end of active_mods (wins)")
+    check((bak / "profile.sii").read_text(encoding="utf-8").count("active_mods: 1") == 1, "profile.sii backed up first")
+    s2 = SaveGame(slot, "ATS")
+    check("skin_pack" in mods.deps_of(s2), "info.sii written with the mod")
+    check(not getattr(s2, "mods_pending", None), "nothing left queued")
+
+
+def test_mod_info(work):
+    print("\n== mod details: builds per game version, separators, names, descriptions")
+    import zipfile
+    from fleet_manager import mods
+    work = Path(work)
+    vtext = ('SiiNunit\n{\npackage_version_info : .info {\n package_name: "info"\n informational: true\n'
+             ' compatible_versions[]: "1.40.*"\n}\npackage_version_info : .old {\n package_name: "161_content"\n'
+             ' compatible_versions[]: "1.61.*"\n}\npackage_version_info : .latest {\n package_name: "latest"\n}\n}\n')
+    builds = mods.read_versions(vtext)
+    check([b["package"] for b in builds] == ["info", "161_content", "latest"], "versions.sii read in order")
+    check(mods.pick_build(builds, "1.61.2.1")["package"] == "161_content", "1.61 game -> its own build")
+    check(mods.pick_build(builds, "1.62.3.3")["package"] == "latest", "newer game -> the build with no list")
+    check(mods.pick_build(builds, "1.40.1")["informational"], "an old game -> the information-only build")
+    item = work / "123456"
+    item.mkdir()
+    (item / "versions.sii").write_text(vtext, encoding="utf-8")
+    for name, title in (("161_content", "Old Build"), ("latest", "New Build")):
+        with zipfile.ZipFile(item / f"{name}.zip", "w") as z:
+            z.writestr("manifest.sii", f'SiiNunit\n{{\nmod_package : .p {{\n display_name: "{title}"\n'
+                                       f' author: "Me"\n category[]: "truck"\n icon: "i.jpg"\n'
+                                       f' description_file: "d.txt"\n}}\n}}\n')
+            z.writestr("d.txt", "﻿[orange]Hello[normal] [8k] world")
+            z.writestr("def/x.sii", "")
+    mod = mods.Mod(mods.workshop_key(123456), item)
+    info = mods.mod_info(mod, "1.62.3.3")
+    check(info.name == "New Build" and info.build == "latest" and info.builds == 3, "the loaded build's manifest is read")
+    check(info.author == "Me" and info.categories == ("truck",) and not info.marker, "author, category, not a separator")
+    check(mods.plain_description(info.description) == "Hello [8k] world", "markup tags and BOM gone, [8k] kept")
+    marker = work / "marker.zip"
+    with zipfile.ZipFile(marker, "w") as z:
+        z.writestr("manifest.sii", 'SiiNunit\n{\nmod_package : .p {\n display_name: "Mod Marker Sounds"\n'
+                                   ' icon: "m.jpg"\n description_file: "d.txt"\n}\n}\n')
+        z.writestr("m.jpg", b"\xff\xd8\xff")
+        z.writestr("d.txt", "a separator")
+    m = mods.mod_info(mods.Mod("marker", marker), "1.62.3.3")
+    check(m.marker and m.icon == b"\xff\xd8\xff" and m.source == "Local", "a separator: only manifest/icon/description")
+    locked = work / "locked.scs"
+    locked.write_bytes(b"AEM!" + b"\0" * 60)
+    check(mods.mod_info(mods.Mod("locked", locked)).problem.startswith("locked"), "a locked mod is reported, not a crash")
+
+
+def test_mod_list(work):
+    print("\n== mod list: save (bottom-to-top order, game's name format), backups, restore")
+    from fleet_manager import mods
+    work = Path(work)
+    prof = work / "54657374"
+    prof.mkdir()
+    (prof / "profile.sii").write_text('SiiNunit\n{\nuser_profile : _nameless.1.2.3 {\n active_mods: 2\n'
+                                      ' active_mods[0]: "a|Bottom Mod"\n active_mods[1]: "b|Top Mod"\n'
+                                      ' customization: 600\n}\n}\n', encoding="utf-8")
+    check(mods.entry("k", "Cables | Final") == "k|Cables  Final", "no '|' in a name (the game drops it too)")
+    check(mods.entry("k", "HUD tête") == r"k|HUD t\xc3\xaate", "non-ASCII written as \\xNN bytes like the game")
+    check(mods.unescape(r"HUD t\xc3\xaate") == "HUD tête", "and read back for showing")
+    check(mods.entry("k", r"HUD t\xc3\xaate") == r"k|HUD t\xc3\xaate", "a name from a profile is kept as it is")
+    old = storage.BACKUP_DIR
+    storage.BACKUP_DIR = work / "backups"
+    try:
+        bak1 = mods.save_active("ATS", prof, ["b|Top Mod", "c|New", "a|Bottom Mod"])
+        check(mods.active_mods(prof) == ["b|Top Mod", "c|New", "a|Bottom Mod"], "saved in the given order")
+        check("customization: 600" in (prof / "profile.sii").read_text(encoding="utf-8"), "the rest of profile.sii kept")
+        check(mods.active_mods(bak1) == ["a|Bottom Mod", "b|Top Mod"], "the old profile.sii was backed up first")
+        mods.save_active("ATS", prof, [])
+        check(mods.active_mods(prof) == [], "an empty list is fine")
+        bks = mods.profile_backups("ATS", prof)
+        check(len(bks) == 2 and bks[-1] == bak1, "backups listed newest first")
+        mods.restore_profile("ATS", bak1, prof)
+        check(mods.active_mods(prof) == ["a|Bottom Mod", "b|Top Mod"], "restore puts the old list back")
+        check(len(mods.profile_backups("ATS", prof)) == 3, "...after backing up the one it replaced")
+    finally:
+        storage.BACKUP_DIR = old
+
+
+def test_mod_moves(work):
+    print("\n== mod list moves: separators with their section, a lone separator, normal mods")
+    from fleet_manager.mods import move_in_list
+
+    def run(L, item, where, sections=True):
+        return move_in_list(L, L.index(item), where, [x.startswith("S") for x in L], sections)
+
+    def mods_of(L):
+        return [x for x in L if not x.startswith("S")]
+    L = ["m1", "m2", "m3", "S"]  # the only separator, just switched on (bottom): the user's ETS2 case
+    seen = []
+    for w in ("up", "up", "up", "up", "down", "bottom", "top", "down"):
+        L = run(L, "S", w)
+        seen.append(L.index("S"))
+    check(seen == [2, 1, 0, 0, 1, 3, 0, 1], f"lone separator steps one row each way, top/bottom work {seen}")
+    check(mods_of(L) == ["m1", "m2", "m3"], "...and never reorders the mods")
+    L = ["x", "SA", "a1", "a2", "SB", "b1"]
+    check(run(L, "SB", "up") == ["x", "SB", "b1", "SA", "a1", "a2"], "a section jumps over the section above")
+    check(run(L, "SA", "down") == ["x", "SB", "b1", "SA", "a1", "a2"], "and over the section below")
+    check(run(L, "SA", "up") == ["SA", "x", "a1", "a2", "SB", "b1"], "over a loose mod the separator goes alone")
+    check(run(L, "SB", "down") == ["x", "SA", "a1", "a2", "b1", "SB"], "last section: the separator alone moves down")
+    check(run(L, "SB", "top") == ["SB", "b1", "x", "SA", "a1", "a2"], "To the top takes the section along")
+    check(run(L, "a2", "down") == ["x", "SA", "a1", "SB", "a2", "b1"], "a normal mod moves into the next section")
+    check(run(L, "a1", "up") == ["x", "a1", "SA", "a2", "SB", "b1"], "and out of its own")
+    check(run(L, "SB", "up", sections=False) == ["x", "SA", "a1", "SB", "a2", "b1"], "unticked: one row only")
+    check(run(L, "x", "up") == L and run(L, "b1", "down") == L, "nothing moves past the ends")
+
+
+def test_mod_suggest(work):
+    print("\n== suggested mod order: groups, separators, missing separators, fixes, hints")
+    from fleet_manager.mods import ModInfo, missing_markers, suggest_order
+    infos = {}
+
+    def mk(key, name, cats=(), marker=False, desc=""):
+        infos[key] = ModInfo(key, Path("."), "Local", name=name, categories=tuple(cats), marker=marker,
+                             description=desc)
+        return f"{key}|{name}"
+    T, U, M = mk("t", "Big Truck", ["truck"]), mk("u", "Nice HUD", ["ui"]), mk("m", "Some Map", ["map"])
+    F, G = mk("f", "Big Truck fix", ["truck"]), mk("g", "Better Weather", ["graphics"])
+    keys = lambda L: [e.split("|")[0] for e in L]
+    new, rep = suggest_order([T, U, M, F, G], infos)
+    check(keys(new) == ["u", "g", "f", "t", "m"], f"no separators: sorted by group, fix above its group {keys(new)}")
+    check(suggest_order(new, infos)[1]["moved"] == 0, "sorting again changes nothing")
+
+    S_tr, S_ui = mk("s_tr", "Trucks separator", marker=True), mk("s_ui", "UI separator", marker=True)
+    S_x, P = mk("s_x", "My own stuff", marker=True), mk("p", "Shiny Skin", ["paint_job"])
+    T2, Snd = mk("t2", "Small Truck", ["truck"]), mk("snd", "Loud Horn", ["sound"])
+    mk("s_pa", "Paint separator", marker=True)  # installed, switched off
+    gone = "gone|Not installed"
+    L = [gone, S_tr, U, T, S_x, P, S_ui, Snd, T2]
+    new, rep = suggest_order(L, infos)
+    check(keys(new) == ["s_tr", "t", "t2", "s_x", "p", "s_ui", "u", "snd", "gone"],
+          f"mods under their separators, own section kept, not installed at the bottom {keys(new)}")
+    check(rep["unmatched"] == {"sound": {"UI separator": 1}}, f"no sound separator: closest group used {rep['unmatched']}")
+
+    L = [S_tr, T, P]
+    check(missing_markers(L, infos) == {"paint": "s_pa"}, "an installed, off separator is offered for the paint job")
+    new, rep = suggest_order(L, infos, ["s_pa"])
+    check(keys(new) == ["s_pa", "p", "s_tr", "t"] and rep["added_markers"] == ["Paint separator"],
+          f"the added separator goes above the later group's {keys(new)}")
+
+    H = mk("h", "Cool Lights", ["truck"], desc="Needs DLC.\nLoad above the Scania Mega mod.")
+    SC = mk("sc", "Scania Mega Pack", ["truck"])
+    new, rep = suggest_order([SC, H], infos)
+    check(keys(new) == ["h", "sc"] and rep["hints"], f"'load above X' in the description is followed {keys(new)}")
+
+    print("  -- no category in the manifest: the mod's files decide")
+    from fleet_manager.mods import content_group, description_title, mod_group as group
+    game = {"truck/scania.r", "truck/volvo.fh16_2012", "trailer_owned/scs.box"}
+    lights = ["def/vehicle/addon_hookups/light.sui", "def/vehicle/trailer_owned/scs.box/chassis/x.sii"]
+    check(content_group(["def/"], lights, game) == ("tuning", ()), "light mounting points -> tuning parts")
+    paint = ["def/vehicle/truck/volvo.fh16_2012/paint_job/a.sii", "def/vehicle/truck/volvo.fh16_2012/paint_job/accessory/a.sii",
+             "def/vehicle/trailer_owned/scs.box/paint_job/b.sii"]
+    check(content_group(["def/"], paint, game) == ("paint", ("scs.box", "volvo.fh16_2012")), "paint_job folders -> paint")
+    parts = ["def/vehicle/truck/scania.r/accessory/x.sii", "def/vehicle/truck/scania.r/cabin/c.sii",
+             "def/vehicle/truck/scania.r/chassis/c.sii", "def/vehicle/truck/scania.r/engine/e.sii"]
+    check(content_group(["def/"], parts, game)[0] == "tuning", "parts for a truck the game has -> tuning, not a truck")
+    newt = [p.replace("scania.r", "ford.fmax") for p in parts] + ["def/vehicle/ai/ford.fmax/x.sii"]
+    check(content_group(["def/"], newt, game)[0] == "truck", "a truck the game doesn't have -> truck")
+    check(content_group(["def/"], ["def/vehicle/physics.sii", "def/traffic_data.sii"], game)[0] == "physics",
+          "physics file -> physics")
+    check(content_group(["map/", "def/"], [], game)[0] == "map", "a map folder -> map")
+    infos["np"] = ModInfo("np", Path("."), "Local", name="Extra Lighting Pack", content="tuning")
+    check(group(infos["np"]) == "tuning", "the files win over the words in the name")
+    check(group(ModInfo("x", Path("."), "Local", name="Extra Lights + Lighting")) == "tuning",
+          "no files to go on: 'lights' in the name -> tuning, not weather")
+    check(description_title("[blue]This mod was created using Mods Studio 2\r\n[orange]www.mods.studio[normal]\r\n\r\n"
+                             "[green]Cyber Skin[normal]") == "Cyber Skin", "boilerplate and colour tags skipped in names")
+    check(description_title("[blue]This mod was created using Mods Studio 2\r\n[orange]www.mods.studio") == "",
+          "nothing but boilerplate -> no name from it")
+    long_ = description_title('Add animated 3d model of "Tifa" from "Final Fantasy VII" game, She come with 2 pose\r\n'
+                              "Expected a bit clipping here and there.")
+    check(long_ == 'Add animated 3d model of "Tifa" from "Final Fantasy VII"...',
+          f"a long first line is shortened, not skipped for the next one: {long_}")
+    acc = ["def/vehicle/truck/daf.xf/accessory/a.sii", "def/vehicle/truck/scania.r/accessory/b.sii"]
+    check(content_group(["def/"], acc, game) == ("tuning", ("daf.xf", "scania.r")), "parts: the trucks they are for")
+
+    eng = ["def/vehicle/truck/kraz.255/chassis/c.sii", "def/vehicle/truck/kraz.255/engine/e.sii",
+           "def/vehicle/truck/kraz.255/physics/p.sii", "def/vehicle/truck/scania.r/engine/e.sii"]
+    check(content_group(["def/"], eng, game)[0] == "tuning",
+          "engines for modded trucks (no cabin) -> tuning, not a new truck or physics")
+    from fleet_manager.mods import install_time
+    f = Path(work) / "new_mod.scs"
+    f.write_bytes(b"x")
+    check(abs(install_time(f) - __import__("time").time()) < 120 and install_time(Path(work) / "nope") == 0,
+          "install date = when the file arrived")
+
+    from fleet_manager import mods as _m
+    old_settings = _m.SETTINGS_FILE
+    _m.SETTINGS_FILE = Path(work) / "settings.json"
+    try:
+        check(_m.setting("mods_newest_first", False) is False, "no settings file: the default")
+        _m.set_setting("mods_newest_first", True)
+        _m.set_setting("other", 1)
+        check(_m.setting("mods_newest_first") is True and _m.setting("other") == 1, "settings are remembered")
+    finally:
+        _m.SETTINGS_FILE = old_settings
+
+    print("  -- mods that replace the same files")
+    import zipfile as _zip
+    mk_zip = {}
+    for name, files in (("a", {"manifest.sii": "A", "def/x.sii": "A's x", "def/same.sii": "same",
+                               "automat/00/1.mat": "a"}),
+                        ("b", {"manifest.sii": "B", "def/x.sii": "B's x", "def/same.sii": "same",
+                               "automat/00/1.mat": "b", "vehicle/y.dds": "b"}),
+                        ("c", {"manifest.sii": "C", "vehicle/y.dds": "c"})):
+        z = Path(work) / f"clash_{name}.zip"
+        with _zip.ZipFile(z, "w") as zf:
+            for n, data in files.items():
+                zf.writestr(n, data)
+        mk_zip[name] = ModInfo(name, z, "Local", name=name.upper())
+    cl = _m.find_clashes(["a|A", "b|B", "c|C"], mk_zip)
+    check(cl == {("a", "b"): ["def/x.sii"], ("b", "c"): ["vehicle/y.dds"]},
+          f"only different copies of the same file count (not manifest, automat/, identical files): {cl}")
+    check(_m.clash_winner(["a|A", "b|B"], "b", "a") == "a" and _m.clash_winner(["b|B", "a|A"], "a", "b") == "b",
+          "the mod higher in the list wins")
+    check(_m.file_kind("def/x.sii") == "settings (def)" and _m.file_kind("sound/a.bank") == "sounds",
+          "file kinds")
+
+    print("  -- names from the Steam Workshop (opt-in; Steam faked here)")
+    import io
+    import json
+    import urllib.request
+    from fleet_manager import mods
+    old_file, old_open = mods.STEAM_FILE, urllib.request.urlopen
+    mods.STEAM_FILE = Path(work) / "steam_names.json"
+    sent = []
+
+    def fake_open(req, timeout=None):
+        sent.append(req.data.decode())
+        return io.BytesIO(json.dumps({"response": {"publishedfiledetails": [
+            {"publishedfileid": "111", "result": 1, "title": "Real Title", "tags": [{"tag": "Paintjobs"}]},
+            {"publishedfileid": "222", "result": 9}]}}).encode())
+    try:
+        urllib.request.urlopen = fake_open
+        ws = {mods.workshop_key(111): ModInfo(mods.workshop_key(111), Path("."), "Workshop", name="Paint job - scs.box"),
+              mods.workshop_key(222): ModInfo(mods.workshop_key(222), Path("."), "Workshop", name="Workshop item 222")}
+        check(not mods.steam_settings()["on"] and mods.apply_steam_names(ws) == 0, "off by default: nothing used")
+        mods.set_steam_lookup(True)
+        check(mods.steam_todo(ws) == ["111", "222"], "on: both items still to ask")
+        check(mods.fetch_steam_names(mods.steam_todo(ws)) == 1, "one title came back")
+        check(len(sent) == 1 and "publishedfileids%5B0%5D=111" in sent[0] and "key" not in sent[0],
+              "only the item numbers are sent")
+        check(mods.steam_todo(ws) == [], "a removed item is remembered too: each is asked once")
+        mods.apply_steam_names(ws)
+        a = ws[mods.workshop_key(111)]
+        check(a.name == "Real Title" and a.local_name == "Paint job - scs.box" and mods.mod_group(a) == "paint",
+              "Steam title shown, the PC's name kept, the tag sorts it")
+        mods.set_steam_lookup(False)
+        b = ModInfo(a.key, Path("."), "Workshop", name="Paint job - scs.box")
+        check(mods.apply_steam_names({b.key: b}) == 0 and b.name == "Paint job - scs.box", "off again: PC names only")
+    finally:
+        urllib.request.urlopen, mods.STEAM_FILE = old_open, old_file
+
+
+def test_ets2(work):
+    print("\n== ETS2 early-game save (no trucks)")
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    check(s.templates("truck") == [], "no truck templates")
+    hq = next(g for g in s.garages() if g.owned)
+    check(hq.size_name == "tiny" and hq.player_slot == 0 and hq.free_slots() == [],
+          "tiny HQ: the player's seat is never offered")
+    check(s.version_warning() is None, f"save version {s.info.get('version')} is known")
+    check(s.info.get("dependencies") is not None, f"info.sii read ({len(s.info.get('dependencies', []))} dependencies)")
+
+
+def test_unlock(work):
+    print("\n== unlock dealers + info.sii summary (ETS2 early-game save)")
+    from fleet_manager import unlocks
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    check('"truck.eshop"' in s.economy.get_array("screen_access_list"), "online truck dealer starts locked")
+    screens, cities = unlocks.unlock_dealers(s)
+    check(screens >= 1 and cities > 100, f"{screens} screens unlocked, {cities} dealer cities added")
+    check(unlocks.unlock_dealers(s) == (0, 0), "second run changes nothing")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ETS2")
+    locked = s2.economy.get_array("screen_access_list")
+    check(not set(locked) & set(unlocks.DEALER_SCREENS), "no dealer screen left locked after reload")
+    check('"screen.bank"' not in locked or '"screen.bank"' in s.economy.get_array("screen_access_list"),
+          "other locks untouched")
+    info = next(iter(s2.info_doc.units.values()))
+    n = len(s2.economy.get_array("unlocked_dealers"))
+    check(info.get("info_unlocked_dealers") == str(n), f"info.sii info_unlocked_dealers = {n}")
+    check(info.get("info_money_account") == str(s2.money), "info.sii money matches")
+    check(s2.info.get("name") == s.info.get("name"), f"save name kept ({s2.info.get('name')})")
+
+
+def test_unlock_recruit(work):
+    print("\n== unlock recruitment agencies (ETS2 early-game save)")
+    from fleet_manager import unlocks
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    agencies = unlocks.agency_cities(s)
+    check(len(agencies) == 139 and "aberdeen" in agencies, f"{len(agencies)} agency cities known (ETS2 map)")
+    locked = s.economy.get_array("screen_access_list")
+    check('"screen.recruit"' in locked and not s.economy.get_array("unlocked_recruitments"),
+          "driver screens start locked, no agency found")
+    screens, added = unlocks.unlock_recruitments(s)
+    check(screens == 2 and added == 139, f"{screens} screens unlocked, {added} agencies added")
+    check(unlocks.unlock_recruitments(s) == (0, 0), "second run changes nothing")
+    check([x for x in locked if x not in unlocks.RECRUIT_SCREENS] == s.economy.get_array("screen_access_list"),
+          "other locks untouched")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ETS2")
+    info = next(iter(s2.info_doc.units.values()))
+    check(info.get("info_unlocked_recruitments") == "139", "info.sii info_unlocked_recruitments = 139")
+    check(not fleet.validate(s2), "save passes checks")
+
+
+def test_visit_cities(work):
+    print("\n== visit all cities (ETS2 early-game save)")
+    from fleet_manager import unlocks
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    total = len(unlocks.all_cities(s))
+    check(total > 300, f"{total} cities on the map")
+    added = unlocks.visit_all_cities(s)
+    check(added == total - 1, f"{added} added (kiel was already visited)")
+    check(unlocks.visit_all_cities(s) == 0, "second run changes nothing")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ETS2")
+    vc, cnt = s2.economy.get_array("visited_cities"), s2.economy.get_array("visited_cities_count")
+    check(len(vc) == total and len(cnt) == total and len(set(vc)) == total, "lists match, no duplicates")
+    info = next(iter(s2.info_doc.units.values()))
+    check(info.get("info_visited_cities") == str(total), f"info.sii info_visited_cities = {total}")
+
+
+def test_charge(work):
+    print("\n== charge mode (ATS small save)")
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    tpl = s.templates("truck")[0]
+    unowned = [g for g in s.garages() if not g.owned and not g.vehicles][:2]
+    order = fleet.plan_trucks(s, tpl.unit, [g.name for g in unowned], 3, buy_upgrade=True)
+    check(order.garage_cost == 2 * (fleet.GARAGE_BUY_PRICE + fleet.GARAGE_UPGRADE_PRICE),
+          f"2 bought garages cost {order.garage_cost:,}")
+    check(order.grand_total == 3 * tpl.price + order.garage_cost, f"total {order.grand_total:,}")
+    # too little money: refused, nothing changes
+    s.bank.set("money_account", str(order.grand_total - 1))
+    text_before = s.doc.text()
+    check(fleet.shortfall_money(s, order) == 1, "1 short")
+    try:
+        fleet.apply(s, order, charge=True)
+        check(False, "order you can't pay is refused")
+    except ValueError:
+        check(s.doc.text() == text_before, "order you can't pay is refused, save untouched")
+    # enough money: paid
+    s.bank.set("money_account", str(order.grand_total + 5000))
+    fleet.apply(s, order, charge=True)
+    check(s.money == 5000, f"bank left with 5,000 (got {s.money:,})")
+    # free mode leaves the bank alone
+    o2 = fleet.plan_trucks(s, tpl.unit, [unowned[0].name], 1)
+    fleet.apply(s, o2)
+    check(s.money == 5000, "Free mode: bank unchanged")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new validation problems")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    info = next(iter(s2.info_doc.units.values()))
+    check(s2.money == 5000 and info.get("info_money_account") == "5000", "bank and info.sii saved")
+
+
+def test_loans(work):
+    print("\n== bank loans (ATS small save)")
+    from fleet_manager import bank
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    s.bank.set("loan_limit", "500000")
+    check(bank.plan_loans(s, 30000) == [(50000, 0.20, 6)], "30k short -> one 50k loan")
+    check([o[0] for o in bank.plan_loans(s, 450000)] == [400000, 50000], "450k short -> 400k + 50k")
+    check(bank.plan_loans(s, 600000) is None, "over the 500k limit -> refused")
+    tpl = s.templates("truck")[0]
+    owned = [g for g in s.garages() if g.owned and g.free_slots()]
+    order = fleet.plan_trucks(s, tpl.unit, [owned[0].name], 1)
+    s.bank.set("money_account", str(order.grand_total - 7000))
+    loans = bank.plan_loans(s, fleet.shortfall_money(s, order))
+    check(loans == [(10000, 0.23, 4)], f"7k short -> 10k loan ({loans})")
+    bank.take_loans(s, loans)
+    fleet.apply(s, order, charge=True)
+    check(s.money == 3000, f"bank left with 3,000 (got {s.money:,})")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    ls = bank.loans(s2)
+    check(len(ls) == 1 and bank.owed(s2) == 10000, "loan saved, 10,000 owed")
+    u = ls[0]
+    # the shape of a loan taken in-game (ATS whitevamp47, save "10k-bank-loan-test-save")
+    check([k for k, _ in u.fields] == ["amount", "original_amount", "time_stamp", "interest_rate", "duration"]
+          and u.get("interest_rate") == "&3e6b851f" and u.get("duration") == "4"
+          and u.get("time_stamp") == s2.game_time, f"same fields as the game's own loan: {u.fields}")
+    check(bank.loan_room(s2) == 490000, "490,000 left to borrow")
+    info = next(iter(s2.info_doc.units.values()))
+    check(info.get("info_money_account") == "3000", "info.sii money matches")
+
+
+def test_bank_locked(work):
+    print("\n== loan on a new profile with the bank locked (ETS2 early-game save)")
+    from fleet_manager import bank
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    check(not bank.is_open(s) and s.bank.get("loan_limit") == "0", "bank starts locked, limit 0")
+    check(bank.loan_room(s) == 500000, "it can still lend 500,000 (opened with the loan)")
+    m = s.money
+    bank.take_loans(s, bank.plan_loans(s, 5000))
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ETS2")
+    locked = s2.economy.get_array("screen_access_list")
+    check(bank.BANK_SCREEN not in locked and s2.bank.get("app_enabled") == "true"
+          and s2.bank.get("loan_limit") == "500000", "bank screen unlocked, app on, limit 500,000")
+    check(len(locked) == len(s.economy.get_array("screen_access_list")) and bank.owed(s2) == 10000
+          and s2.money == m + 10000, "only the bank screen changed; 10k loan, money +10,000")
+    u = bank.loans(s2)[0]
+    check(u.get("duration") == "5", "ETS2 loan length 5 weeks")
+    check(not bank.open_bank(s2), "opening again changes nothing")
+
+
+def test_stock_truck_price(work):
+    print("\n== price of a truck bought as-is (all refunds 0 in the save)")
+    slot = copy_slot(ROOT / "test_saves" / "ets2_stock_truck", work)
+    s = SaveGame(slot, "ETS2")
+    t = s.templates("truck")[0]
+    price, from_defs, unknown = s.price_detail(t.unit)
+    check(price == 118270, f"volvo.fh_2021 stock = 118,270 like the game's 'Original price' (got {price:,})")
+    check(from_defs > 0 and not unknown, f"{from_defs} parts priced from the game data, none unknown")
+    s.bank.set("money_account", "1000000")
+    hq = [g.name for g in s.garages() if g.owned]
+    order = fleet.plan_trucks(s, t.unit, hq, 1)
+    if order.count:
+        fleet.apply(s, order, charge=True)
+        check(s.money == 1000000 - 118270, "Charge mode takes 118,270")
+
+
+def test_used(work):
+    for src, game in ((ATS_SMALL, "ATS"), (ETS2, "ETS2")):
+        print(f"\n== used trucks ({game} {src.name})")
+        (work / game).mkdir()
+        slot = copy_slot(src, work / game)
+        s = SaveGame(slot, game)
+        base = fleet.validate(s)
+        offers = fleet.used_offers(s)
+        check(len(offers) > 5, f"{len(offers)} offers on the market")
+        o = offers[0]
+        src_truck = s.doc[o.truck]
+        garages = [g.name for g in s.garages() if not g.owned][:1]
+        # as it is
+        n_units = len(s.doc.units)
+        s.bank.set("money_account", "10000000")
+        order = fleet.plan_used(s, o.offer, garages, 2, buy_upgrade=True, as_new=False)
+        check(order.unit_price == o.price and order.count == 2, f"2 at the used price {o.price:,}")
+        made = fleet.apply(s, order, charge=True)
+        check(s.money == 10000000 - order.grand_total, "charged used price + garage")
+        for m in made:
+            u = s.doc[m]
+            check(u.get("odometer") == src_truck.get("odometer")
+                  and u.get("engine_wear_unfixable") == src_truck.get("engine_wear_unfixable"),
+                  f"{m}: km {u.get('odometer')} and worn-in wear kept")
+            check(u.get("purchase_time") == s.game_time, f"{m}: bought now")
+            plate = u.get("license_plate").strip('"')
+            check(plate.split("|")[0] != "", f"{m}: has a plate {plate[-30:]}")
+        check(o.offer not in s.doc and o.truck not in s.doc
+              and o.offer not in s.doc[s.economy.get("used_vehicle_assortment")].get_array("trucks"),
+              "offer and its truck removed from the market")
+        new = [p for p in fleet.validate(s) if p not in base]
+        check(not new, f"no new validation problems {new[:3]}")
+        # as new
+        o2 = fleet.used_offers(s)[0]
+        order = fleet.plan_used(s, o2.offer, garages, 1, buy_upgrade=True, as_new=True)
+        check(order.unit_price == o2.new_price, f"as new costs the new price {o2.new_price:,}")
+        m = fleet.apply(s, order)[0]
+        u = s.doc[m]
+        check(u.get("odometer") == "0" and u.get("engine_wear_unfixable") == "0", "as new: 0 km, no wear")
+        check(o2.offer in s.doc, "as new: offer stays on the market")
+        storage.write_save(s)
+        s2 = SaveGame(slot, game)
+        check(not [p for p in fleet.validate(s2) if p not in base], "written save reloads and passes checks")
+        check(len(fleet.used_offers(s2)) == len(offers) - 1, "market has one offer less")
+
+
+def test_used_trailers(work):
+    print("\n== used trailers + trailer value (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    t = s.templates("trailer")[0].unit
+    paint = sum(fleet._part_price(s, a) for u in fleet._trailer_chain(s, t)
+                for a in s.doc[u].get_array("accessories") if s.doc[a].type == fleet.PAINT_TYPE)
+    new_value = s.price(t) - paint
+    check(fleet.trailer_value(s, t, 0, 0, 0) == new_value, f"new trailer sells for its parts minus paint {new_value:,}")
+    check(fleet.trailer_value(s, t, 150000, 0, 0) == round(new_value * 0.88), "150,000 km: -12%")
+    check(fleet.trailer_value(s, t, 0, 0.1, 0) == fleet.trailer_value(s, t, 0, 0, 0.2),
+          "10% worn-in costs the same as 20% repairable (2x)")
+    check(fleet.restore_price(s, t) > s.price(t), "Total Restore costs more than the trailer new")
+    offers = fleet.used_trailer_offers(s)
+    kinds = len(fleet.one_of_each(s, s.templates("trailer")))
+    check(len(offers) == 3 * kinds, f"{len(offers)} offers = 3 for each of {kinds} kinds")
+    check(all(0 < o.worn <= 0.15 and o.price < o.new_price for o in offers), "wear 0-15%, cheaper than new")
+    check([o.offer for o in fleet.used_trailer_offers(s)] == [o.offer for o in offers]
+          and [o.km for o in fleet.used_trailer_offers(s)] == [o.km for o in offers], "same offers all game day")
+    o = max(offers, key=lambda x: x.km)
+    owned = [g.name for g in s.garages() if g.owned][:2]
+    s.bank.set("money_account", "10000000")
+    n_before = len(s.player.get_array("trailers"))
+    order = fleet.plan_used_trailer(s, o.offer, owned, 2, outside_region=True)
+    check(order.count == 4 and order.unit_price == o.price, f"4 copies at the used price {o.price:,}")
+    made = fleet.apply(s, order, charge=True)
+    check(s.money == 10000000 - 4 * o.price, "charged 4 x the used price")
+    check(len(s.player.get_array("trailers")) == n_before + 4, "4 trailers added to the fleet")
+    for m in made[:1]:
+        u = s.doc[m]
+        axles = int(fleet._hexf(s.doc[u.get("trailer_definition")].get("axles")))
+        check(u.get("odometer") == str(o.km) and u.get("integrity_odometer") == str(o.km), f"km {o.km:,} set")
+        check(abs(fleet._hexf(u.get("chassis_wear_unfixable")) - o.worn) < 1e-6
+              and fleet._hexf(u.get("chassis_wear")) == 0, "worn-in wear set, no repairable damage")
+        check(len(u.get_array("wheels_wear_unfixable")) == axles, f"wheel wear: one value per axle ({axles})")
+        check(fleet.sell_value(s, m) == o.price, "sells back for what it cost")
+    check(fleet.used_trailer_offers(s)[0].offer == offers[0].offer, "the offer stays after buying")
+    sell = fleet.plan_sell(s, "trailer", made[:1])
+    check(sell.units[0][1] == o.price, "Sell tab values it with the game's rule")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new validation problems")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(s2.doc[made[0]].get("odometer") == str(o.km), "written save keeps the km")
+    check(not [p for p in fleet.validate(s2) if p not in base], "written save reloads and passes checks")
+
+
+def test_parts_map(work):
+    print("\n== parts map (which part fits which)")
+    from fleet_manager.savegame import compat
+    for game in ("ATS", "ETS2"):
+        m = compat(game)
+        check(len(m["parts"]) > 10000 and m["vehicles"], f"{game} map: {len(m['parts']):,} parts, {len(m['vehicles'])} vehicles")
+    tail = lambda p: p.rsplit("/", 1)[-1]  # noqa: E731
+    for src in (ATS_FLEET, ATS_SMALL):
+        s = SaveGame(src, "ATS")
+        trucks = [u.name for u in s.doc.of_type("vehicle")]
+        bad = [t for t in trucks if fleet.check_truck(s, t)]
+        check(not bad, f"{src.name}: all {len(trucks)} trucks pass the game's rules")
+    s = SaveGame(ATS_SMALL, "ATS")
+    truck = next(u.name for u in s.doc.of_type("vehicle")
+                 if len(fleet.part_choices(s, u.name, next(p for p in fleet.truck_part_paths(s, u.name) if "/cabin/" in p), strict=False)) > 1)
+    parts = fleet.truck_part_paths(s, truck)
+    cab = next(p for p in parts if "/cabin/" in p)
+    chs = next(p for p in parts if "/chassis/" in p)
+    eng = next(p for p in parts if "/engine/" in p)
+    engines = fleet.part_choices(s, truck, eng)
+    check(eng in engines and len(engines) > 1 and all("/engine/" in p for p in engines),
+          f"engine choices: {len(engines)} ({tail(eng)} included; a mod engine gets the game's list)")
+    tyre = next(p for p in parts if "/f_tire/" in p)
+    check(len(fleet.part_choices(s, truck, tyre)) > 3, "tyres: the shared ones are offered")
+    for c in fleet.part_choices(s, truck, chs):
+        check(not fleet.swap_breaks(s, truck, chs, c), f"chassis {tail(c)} keeps every part fitting")
+    loose = fleet.part_choices(s, truck, cab, strict=False)
+    check(cab in loose and len(loose) > 1, f"cabins this chassis takes: {[tail(c) for c in loose]}")
+    others = [p for p in parts if p != chs]
+    wrong = next((c for c in fleet._groups("ATS")[fleet.part_group(chs)]
+                  if "/chassis/" in c and fleet.part_problems("ATS", cab, others + [c])), None)
+    check(wrong is not None and cab in fleet.swap_breaks(s, truck, chs, wrong),
+          f"chassis {tail(wrong or '')} would leave the cabin unfitted, and swap_breaks says so")
+    for src, g in ((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS")):
+        sv = SaveGame(src, g)
+        owned = fleet.save_dlcs(sv)
+        dlcs = {fleet.part_dlc(g, p) for u in list(sv.doc.of_type("vehicle")) + list(sv.doc.of_type("trailer"))
+                for p in fleet.truck_part_paths(sv, u.name)} - {""}
+        check(dlcs and dlcs <= owned, f"{src.name}: parts on its trucks/trailers come from {len(dlcs)} DLCs, all listed in the save")
+    check(not any(fleet.part_dlc("ATS", p) not in owned for p in engines if fleet.part_dlc("ATS", p)),
+          "choices never offer a DLC the save doesn't have")
+
+
+def test_swap(work):
+    print("\n== bulk part swap")
+    from fleet_manager.savegame import compat
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    ov = compat("ATS")["overrides"]
+    trucks = [t for t in s.player.get_array("trucks") if t in s.doc]
+    # a truck whose engine brings a badge, and another engine that brings one too (any truck in
+    # the save - the dealers' used offers have them; the owned VNL 2025s don't)
+    pick = None
+    for t in [u.name for u in s.doc.of_type("vehicle")]:
+        eng = next((p for p in fleet.truck_part_paths(s, t) if "/engine/" in p and p in ov), None)
+        if eng:
+            other = next((p for p, _ in fleet.swap_options(s, [t], "engine") if p != eng and p in ov), None)
+            if other:
+                pick = (t, eng, other)
+                break
+    check(pick is not None, "found a truck with a badge-bringing engine and another one to swap to")
+    t, eng, new = pick
+    o = fleet.plan_swap(s, [t], "engine", new)
+    check(o.count == 1 and not o.skipped, f"engine swap planned: {eng.rsplit('/', 1)[-1]} -> {new.rsplit('/', 1)[-1]}")
+    check(set(o.changes[t].values()) == {new} | set(ov[new]), "the new engine's badge comes with it")
+    want = sum(fleet.part_price("ATS", p) - fleet.swap_refund(s, a) for a, p in o.changes[t].items())
+    check(o.total == want, f"cost = new prices - 60% of the old ones, as the game's shop ({o.total:,})")
+    check(fleet.plan_swap(s, [t], "engine", eng).skipped == [(t, "already has it")], "same part: 'already has it'")
+    money0 = s.money
+    fleet.apply_swap(s, o, charge=True)
+    check(s.money == money0 - o.total, f"Charge mode: bank moves by the order total ({o.total:,})")
+    paths = fleet.truck_part_paths(s, t)
+    check(new in paths and eng not in paths and all(b in paths for b in ov[new]), "engine and badge swapped")
+    check(not fleet.check_truck(s, t), "the truck still follows the game's rules")
+    back = fleet.plan_swap(s, [t], "engine", eng)
+    check(back.count == 1 and set(back.changes[t].values()) == {eng} | set(ov[eng]),
+          "and back again, with the old badge")
+    other_model = next((x for x in trucks if fleet.part_group(next(p for p in fleet.truck_part_paths(s, x) if '/engine/' in p))
+                        != fleet.part_group(new)), None)
+    if other_model:
+        why = dict(fleet.plan_swap(s, [other_model], "engine", new).skipped)
+        check(why.get(other_model) == "a different truck model", "another truck model is left alone")
+    tyres = fleet.swap_options(s, trucks, "f_tire")
+    check(len(tyres) > 3, f"front tyres: {len(tyres)} options for {len(trucks)} trucks")
+    owned = fleet.save_dlcs(s)
+    paint = fleet.swap_options(s, trucks, "paint_job")
+    check(all(not fleet.part_dlc("ATS", p) or fleet.part_dlc("ATS", p) in owned for p, _ in paint),
+          f"paint jobs: {len(paint)} options, none from a DLC the save lacks")
+    check(not any(p in fleet._rewards("ATS") for p, _ in paint), "academy-reward paint jobs are not offered")
+    pj = next(p for p, n in paint if p in compat("ATS")["paint"] and n == max(x for _, x in paint))
+    po = fleet.plan_swap(s, trucks, "paint_job", pj)
+    check(po.total == po.count * fleet.part_price("ATS", pj),
+          f"paint: full price, nothing back for the old paint ({po.count} x {fleet.part_price('ATS', pj):,})")
+    fleet.apply_swap(s, po, charge=False)
+    u = next(a for a in s.doc[po.trucks[0][0]].get_array("accessories") if s.doc[a].type == fleet.PAINT_TYPE)
+    want = fleet._save_vector(compat("ATS")["paint"][pj].get("mask_r_color", "(0, 0, 0)"))
+    check("mask_r_color" not in compat("ATS")["paint"][pj] or s.doc[u].get("mask_r_color") == want,
+          f"paint job {fleet.part_name('ATS', pj)} on {po.count} trucks, with its own colours")
+    # wheel parts per axle: a truck with two rear axles, swap only the second one
+    two = next((x for x in [u.name for u in s.doc.of_type("vehicle")]
+                if len(fleet.truck_slots(s, x).get("r_tire", [])) == 2), None)
+    check(two is not None and fleet.wheel_axles(s, [two], "r_tire") == ["0", "2"],
+          "a truck with two rear axles: wheel units at offsets 0 and 2")
+    tyre = next(p for p, _ in fleet.swap_options(s, [two], "r_tire", "2")
+                if p not in fleet.truck_part_paths(s, two))
+    one = fleet.plan_swap(s, [two], "r_tire", tyre, "2")
+    both = fleet.plan_swap(s, [two], "r_tire", tyre)
+    check([s.doc[a].get("offset") for a in one.changes[two]] == ["2"] and len(both.changes[two]) == 2,
+          "axle '2' changes only that axle's tyre; no axle = both")
+    if len({s.doc[a].get("data_path") for a in fleet.truck_slots(s, two)["r_tire"]}) == 1:  # same tyre on both
+        check(both.total == 2 * one.total, f"each axle is charged on its own ({one.total:,} for one, {both.total:,} for both)")
+    names = fleet.axle_names(s, [two], "r_tire")
+    check(names.get("2", "").startswith("Rear axle 2"), f"axle names: {list(names.values())}")
+    check(fleet.plan_swap(s, [two], "engine", tyre, "2").axle is None, "the axle choice is ignored for non-wheel parts")
+    storage.write_save(s)
+    r = SaveGame(slot, "ATS")
+    check(new in fleet.truck_part_paths(r, t) and not [p for p in fleet.validate(r) if p not in base],
+          "written save reloads with the new parts and passes checks")
+
+
+def test_trailer_swap(work):
+    print("\n== trailer part swap (doubles / triples change on every coupled unit)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    trs = [t for t in s.player.get_array("trailers") if t in s.doc]
+    check([k for k, _ in fleet.swap_slots("trailer")][:3] == ["paint_job", "body", "r_tire"], "trailer slots: paint job, body, tyres, ...")
+    sets = [t for t in trs if len(fleet.vehicle_units(s, t)) >= 3]
+    t = sets[0]
+    units = fleet.vehicle_units(s, t)
+    paint = [a for u in units for a in fleet._unit_slots(s, u)["paint_job"]]
+    check(len(fleet.truck_slots(s, t)["paint_job"]) == len(units) == len(paint),
+          f"a {len(units)}-trailer set: one paint job per coupled trailer")
+    opts = fleet.swap_options(s, [t], "paint_job")
+    cur = {s.doc[a].get("data_path").strip('"') for a in paint}
+    new = next(p for p, _ in opts if p not in cur and fleet.part_price("ATS", p))
+    o = fleet.plan_swap(s, [t], "paint_job", new)
+    check(o.count == 1 and len(o.changes[t]) == len(units), "a repaint changes every trailer of the set")
+    check(o.total == len(units) * fleet.part_price("ATS", new), "paint: full price per trailer, nothing back")
+    other = next(x for x in trs if part_model(s, x) != part_model(s, t))
+    o2 = fleet.plan_swap(s, [t, other], "paint_job", new)
+    check(o2.skipped == [(other, "a different trailer model")], "another trailer model's paint is skipped")
+    fleet.apply_swap(s, o)
+    check(fleet.plan_swap(s, [t], "paint_job", new).skipped == [(t, "already has it")], "applied: 'already has it'")
+    # tyres on axle 2 only (sets: axle 2 of each coupled trailer that has one)
+    axles = fleet.axle_names(s, [t], "r_tire")
+    check(axles.get("0", "").startswith("Axle 1"), f"trailer axles are named Axle 1, 2, ...: {list(axles.values())}")
+    two = [a for u in units for a in fleet._unit_slots(s, u, "2").get("r_tire", [])]
+    tyre = next(p for p, _ in fleet.swap_options(s, [t], "r_tire", "2")
+                if p not in {s.doc[a].get("data_path").strip('"') for a in two})
+    o = fleet.plan_swap(s, [t], "r_tire", tyre, "2")
+    check(set(o.changes[t]) == set(two), f"axle 2 tyres only, on every trailer that has one ({len(two)} units)")
+    want = sum(fleet.part_price("ATS", tyre) - fleet.swap_refund(s, a) for a in two)
+    check(o.total == want, f"tyres: new price - 60% of the old ({o.total:,})")
+    # one trailer of the set only ('Which trailer' box): its axle 1, nothing on the others
+    names = fleet.unit_names(s, [t])
+    check([i for i, _ in names] == list(range(len(units))) and names[0][1] == "Trailer 1",
+          f"set units named front to back: {[n for _, n in names]}")
+    last = len(units) - 1
+    one = fleet.plan_swap(s, [t], "r_tire", tyre, "0", last)
+    mine = set(fleet._unit_slots(s, units[last], "0")["r_tire"])
+    check(one.which == last and set(one.changes[t]) == mine, "which=last: only the last trailer's axle 1")
+    check(fleet.plan_swap(s, [t], "r_tire", tyre, "0", 9).skipped[0][1].startswith("has no unit 10"),
+          "a unit the set doesn't have is skipped")
+    money0 = s.money
+    fleet.apply_swap(s, o, charge=True)
+    check(s.money == money0 - o.total, "Charge mode takes the total from the bank")
+    storage.write_save(s)
+    r = SaveGame(slot, "ATS")
+    check(all(r.doc[a].get("data_path").strip('"') == tyre for a in two)
+          and all(r.doc[a].get("data_path").strip('"') == new for a in paint), "written save keeps the new paint and tyres")
+    check(not any(fleet.check_truck(r, u) for x in trs for u in fleet.vehicle_units(r, x))
+          and not [p for p in fleet.validate(r) if p not in base], "every trailer still passes the game's rules")
+
+
+def test_trailer_region(work):
+    print("\n== trailer sets only in the countries / states the game allows (country_validity[])")
+    s = SaveGame(ATS_FLEET, "ATS")  # read only
+    trs = [t for t in s.player.get_array("trailers") if t in s.doc]
+    t = next((t for t in trs if fleet.trailer_countries(s, t)), None)
+    check(t is not None, f"a set with a country list: {fleet.trailer_countries(s, t)[:4]}")
+    ok = fleet.trailer_countries(s, t)
+    owned = [g.name for g in s.garages() if g.owned]
+    inside = [g for g in owned if fleet.garage_country("ATS", g) in ok]
+    outside = [g for g in owned if fleet.garage_country("ATS", g) and fleet.garage_country("ATS", g) not in ok]
+    check(fleet.garage_country("ATS", "garage.aberdeen_sd") == "south_dakota", "garage -> state from the city files")
+    o = fleet.plan_trailers(s, t, inside + outside, 1)
+    check(sorted(o.placements) == sorted(inside) and [g for g, _ in o.region_skipped] == outside,
+          f"left out of {len(outside)} garages outside its states, placed in {len(inside)}")
+    o = fleet.plan_trailers(s, t, inside + outside, 1, outside_region=True)
+    check(len(o.placements) == len(inside + outside) and len(o.region_outside) == len(outside),
+          "override: placed everywhere, the outside ones listed")
+    single = next((x for x in trs if not fleet.trailer_countries(s, x)), None)
+    if single:
+        check(not fleet.plan_trailers(s, single, owned, 1).region_skipped, "a trailer with no list goes anywhere")
+    check(fleet.region_problem(s, [t], "garage.not_a_city") == "", "a city the map doesn't know isn't judged")
+
+
+def test_trailer_body(work):
+    print("\n== trailer body swaps (the game's trailer configurator: body sets per chassis layout)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    trs = [t for t in s.player.get_array("trailers") if t in s.doc]
+    box = [t for t in trs if fleet.trailer_model(s, t) == "scs.box"]
+    t = next(t for t in box if len(fleet.vehicle_units(s, t)) >= 3)
+    model, conf = fleet.trailer_config(s, t)
+    check(model == "scs.box" and conf, f"a box triple's chassis layout is found: {conf}")
+    opts = fleet.body_options(s, box)
+    now = fleet._def_source(s, t).rsplit(".", 1)[-1]
+    check(opts.get(f"scs.box|{now}", {}).get("now"), f"its body set now ({now}) is listed as fitted")
+    key = next(k for k in opts if k != f"scs.box|{now}" and k.endswith(("dryvan", "curtain", "insulated")))
+    o = fleet.plan_body_swap(s, trs, key)
+    check(t in o.changes and all(why == "a different trailer model" or why == "already has it"
+                                 or "chassis" in why for _, why in o.skipped),
+          f"{fleet.body_set_name('ATS', key)}: {o.count} box sets, other models skipped")
+    units = fleet.vehicle_units(s, t)
+    want = {p for u in units for p in fleet.truck_part_paths(s, u) if fleet.part_slot(p) == "body"}
+    old_def = s.doc[t].get("trailer_definition")
+    shared = sum(1 for x in trs if s.doc[x].get("trailer_definition") == old_def)
+    money0 = s.money
+    fleet.apply_swap(s, o, charge=True)
+    check(s.money == money0 - o.total, f"Charge mode: bank moves by the total ({o.total:,})")
+    sid = key.split("|")[1]
+    check(fleet._def_source(s, t).endswith("." + sid), f"the set's trailer definition is now {fleet._def_source(s, t)}")
+    d = fleet._trailer_def(s, t)
+    check(d.get("body_type") == compat_def("ATS", fleet._def_source(s, t))["body_type"], "body type from the game's def")
+    owned = set(s.player.get_array("trailer_defs"))
+    check(d.name in owned and all(u.name in owned for u in s.doc.of_type("trailer_def")),
+          "the player owns the new definition (player.trailer_defs - else the game refuses the save)")
+    still = any(s.doc[x].get("trailer_definition") == old_def for x in trs)
+    check((old_def in s.doc and old_def in s.player.get_array("trailer_defs")) if still
+          else (old_def not in s.doc and old_def not in s.player.get_array("trailer_defs")),
+          f"the old shared definition ({shared} sets) " + ("stays - still in use" if still else "goes - nothing uses it"))
+    got = {p for u in units for p in fleet.truck_part_paths(s, u) if fleet.part_slot(p) == "body"}
+    check(got and got != want, f"bodies changed: {sorted(x.rsplit('/', 1)[-1] for x in got)}")
+    check(not any(fleet.check_truck(s, u) for x in o.changes for u in fleet.vehicle_units(s, x)),
+          "every changed set passes the game's rules (extras swapped / taken off)")
+    check(fleet.plan_body_swap(s, [t], key).skipped == [(t, "already has it")], "applied: 'already has it'")
+    storage.write_save(s)
+    r = SaveGame(slot, "ATS")
+    check(fleet._def_source(r, t).endswith("." + sid) and not [p for p in fleet.validate(r) if p not in base],
+          "written save keeps the new body and still validates")
+    # back again: the original body set
+    o2 = fleet.plan_body_swap(r, [t], f"scs.box|{now}")
+    fleet.apply_swap(r, o2)
+    check(fleet._def_source(r, t).endswith("." + now) and not fleet.check_truck(r, t), f"and back to {now}")
+
+
+def compat_def(game, def_id):
+    from fleet_manager.savegame import compat
+    return compat(game)["trailer_defs"][def_id]
+
+
+def part_model(s, trailer):
+    return next(fleet.part_group(p)[0] for p in fleet.truck_part_paths(s, trailer) if p.endswith("/data.sii"))
+
+
+def test_backup(work):
+    print("\n== backup / restore")
+    slot = copy_slot(ETS2, work)
+    s = SaveGame(slot, "ETS2")
+    old = storage.BACKUP_DIR
+    storage.BACKUP_DIR = Path(work) / "backups"
+    try:
+        orig = (slot / "game.sii").read_bytes()
+        b = storage.backup(s)
+        (slot / "game.sii").write_text("SiiN\n{\n}\n")
+        storage.restore(b, slot)
+        check((slot / "game.sii").read_bytes() == orig, "restore brings the original bytes back")
+        check(storage.list_backups(s) == [b], "backup is listed")
+    finally:
+        storage.BACKUP_DIR = old
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="fleetmgr_test_") as w:
+        ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
+        for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
+            test_roundtrip(p, g)
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_backup):
+            sub = Path(w) / t.__name__
+            sub.mkdir()
+            t(sub)
+    print(f"\n{'ALL PASSED' if not failures else f'{failures} FAILURE(S)'}")
+    sys.exit(1 if failures else 0)

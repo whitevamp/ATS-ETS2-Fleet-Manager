@@ -1,0 +1,797 @@
+# ATS/ETS2 Fleet Manager - project notes
+
+Handover from the planning session (2026-12-03).
+
+## Status (2026-12-03): phase 1 core built
+Run `FleetManager.bat` (or `python -m fleet_manager [--save <slot folder> --game ATS|ETS2]`).
+Tests: `python tests\test_core.py` (works on temp copies; all pass).
+- `fleet_manager/sii.py` - parser (from ats_fleet_editor), decrypt via `tools\ets2-decrypt.exe`.
+- `fleet_manager/savegame.py` - garages, templates (player trucks/trailers), price = sum of refunds.
+- `fleet_manager/fleet.py` - Cloner (fresh memo per copy, trailer_def shared, slave trailers copied,
+  new plate, 0 km/no wear, purchase_time = game_time), plan_trucks (round-robin, 'fill',
+  buy/upgrade only garages that get a truck), plan_trailers, apply, validate.
+- `fleet_manager/storage.py` - finds profiles (Documents + Steam userdata/remote), backups to
+  `backups\<game>\<profile>\<slot>\<time>\`, restore, refuses to write while the game runs.
+- `fleet_manager/cli.py` - text menu, Free mode only.
+Facts confirmed while building: ATS parts also carry `refund`; garage status 6 = tiny (1 slot),
+3 = large (5); 2 = small is assumed, not yet seen. Garage slot i pairs vehicles[i] with drivers[i];
+the player's own seat is never filled. Not done yet: buses/cars.
+In-game (user, 2026-12-04): window app works in ATS and ETS2 (copying, unlocks); the ETS2 unlock
+mod works too.
+- `fleet_manager/unlocks.py` + menu [U]: `economy.screen_access_list` is the list of LOCKED menu
+  screens (game default: `def/initial_save/normal/locked_screens.sui`). Removing
+  "truck.eshop" etc. ungreys the online dealer; every city is also added to `unlocked_dealers`.
+- info.sii holds the save-list summary (`info_money_account`, `info_players_experience`,
+  `info_unlocked_dealers/recruitments`, `info_visited_cities`). Every write re-syncs it from game.sii.
+Known: `scripting_folder\Decrypted_current` has old damage (council_bluf lists salina_ks trucks,
+one trailer listed 6x in salina_ks); the tool reports such pre-existing issues and leaves them.
+
+## The idea
+A desktop tool that edits ATS or ETS2 saves to bulk-buy vehicles:
+- Buy N copies of a truck/trailer the player already configured in-game (a "template" in the save).
+- Spread trucks over selected garages (multi-select list of the player's garages, free slots shown).
+  Options: "use all owned garages", "also buy/upgrade garages", "fill all free slots".
+- Trailers: same, plus "how many per selected garage" (no slot limit like trucks).
+- Coaches/buses (ETS2) and road-trip cars (ATS): player-only, no garage, no AI drivers -
+  just add N copies to the player's list. Lower priority.
+- Money: master switch **Free** / **Charge my bank account**. Charge mode shows bank balance,
+  order total and balance after; if short, optional bank loan (up to the game's limit).
+- Start screen: "ATS or ETS2?" (skip if only one game is installed).
+- Later phases: SQLite parts/price database, DLC filtering, a configurator.
+- Name: "ATS/ETS2 Fleet Manager" (not "Configurator").
+
+## Build order
+1. Core: load save, clone template N times, garage list, Free mode, automatic backup. Text UI first.
+2. UI: game picker, garage multi-select.
+3. Charge mode: balance, order total, loans.
+4. SQLite database (base game + DLC parts and prices, mods added at runtime tagged "mod"), then the configurator.
+Use a COPY of a profile for testing - never the player's real saves.
+
+## Facts found in the saves
+- **Price of a vehicle = sum of its parts' `refund` values.** Verified: ETS2 coach, 44 parts,
+  refunds sum to 481,910 = exact bank difference before/after buying it. Paint option changes it
+  (black paint +600). Clone price needs no game data, works with protected mods.
+  (Still to confirm the `refund` field in ATS saves - very likely the same.)
+- Clones should be written as brand new: 0 km, no wear, fresh purchase_time.
+- Selling has an immediate value drop (game rule) - irrelevant, the tool only buys.
+- **DLC the profile uses** is listed in the save's `info.sii` `dependencies[]`:
+  `"dlc|eut2_coaches|DLC - Coaches"`, `"rdlc|..."` (cosmetic), `"mod|..."`. No Steam API needed.
+  info.sii is sometimes encrypted - the decryptor handles it.
+- ETS2 save format version 105 (info.sii `version`). Check it, warn on unknown versions.
+- `player` unit: `trucks[]`, `trailers[]`, `buses[]`, `cars[]`, `drivers[]`, `my_vehicles_mode`,
+  `assigned_vehicles`; `player_vehicles` units store the parked vehicle per mode.
+- `garage : garage.<city>`: `vehicles[]`, `drivers[]`, `trailers[]`, `status` (0 = not owned;
+  starter HQ garage was status 6). Sizes: tiny 1 / small 3 / large 5 truck slots - confirm the
+  status codes from a save with a real fleet (the ATS saves in scripting_folder have one).
+- `bank`: `money_account`, `loans[]`, `loan_limit`, `overdraft`... (loan rules are in the game defs - to check).
+- ETS2 garage count went 119 -> 237 since May 2026 (map growth). Read garages from the save, never hard-code.
+
+Test saves (decoded, plain text):
+- ETS2 profile `776869746576616D703437`: slot 2 = May 2026 (old format), slot 3 = before buying a
+  coach, slot 4 = after. Early-game profile: only the Kiel HQ garage, no own trucks.
+- ATS saves with a fleet: `..\scripting_folder\Decrypted_larger_save`, `Decrypted_current`.
+
+## Existing code to build on - `..\scripting_folder\ats_fleet_editor.py`
+Already has: SII parser (`Unit`, `SiiDoc`) with a round-trip check, `load_save` (decrypts with
+`ets-decrypt\ets2-decrypt.exe`), `IdGen` (collision-free `_nameless` ids), `Cloner` (deep copy with
+re-linked references), garage/truck/trailer/driver logic, `apply_buy_garages`, `validate`,
+`write_output` (renames the old file first). Needed change: the Cloner copies from a donor save
+once; it must clone one template many times inside the same save (fresh memo per copy).
+
+## Game data
+- `C:\ats_src` (2.5 GB): ATS `def`, `map\usa` .base/.aux, manifests, version.sii (rest deleted;
+  re-extract if needed). Used by `scripting_folder\ATS_Unlock_Mod\build_unlock_mod.py`.
+- `C:\ets2_src` (456 MB): ETS2 1.62.3.3 definitions only. 72 trucks, 6 buses, 62 ownable trailers,
+  107 DLC manifests. Part prices are in the defs (`price:`), matching save refunds.
+  `locale.scs` can't be extracted by scs_extractor (no file list) - only matters for part names.
+- `C:\ets2_map_src` (2.6 GB): ETS2 1.62.3.3 `map\europe` only (base_map.scs + 17 map/DLC archives,
+  extract_scs with keep_only ["map"]). Used by `scripting_folder\ETS2_Unlock_Mod\build_unlock_mod_ets2.py`
+  (+ `check_unlock_mod_ets2.py`): 388 cities, 139 recruitment agencies, 237 garages.
+- Extractor: `scripting_folder\ATS_SRC_Files_Plus_DLC\extract_scs.py` - `--defs-only`, `--exclude`;
+  original kept as `extract_scs_full_backup.py`. The ETS2 install has old 2025 DLC copies in
+  `New folder` and `old` - always run with `--exclude "New folder" --exclude old`.
+
+## Paths
+- ATS docs: `Documents\American Truck Simulator`, Workshop app 270880.
+- ETS2 docs: `Documents\Euro Truck Simulator 2`, Workshop app 227300.
+- Game installs: `C:\SteamApps\steamapps\common\...`
+
+## Step 2 (2026-12-03): window built
+`FleetManager.bat` now opens a window (`fleet_manager/gui.py`, tkinter, no installs);
+`python -m fleet_manager --text` keeps the text menu. Picker (game / profile / save list, or
+open a folder) -> main screen: garage checklist (show owned/not owned/all, find, tick owned /
+shown / clear), tabs Buy trucks / Buy trailers / Unlocks with a live preview, Write save
+(backup + write + info.sii), Restore a backup, Open another save. Loads in a thread with GC
+paused (tk objects must be freed on the main thread). DPI-aware; sizes scale with the display.
+Tested by driving the window on copies (ATS Decrypted_current, ETS2 save 9 with 1,185 trucks).
+Garage list: 'Tick owned with free truck slots' button; click a heading to sort (again = reverse);
+headings say 'Free truck slots' / 'Trucks / slots' / 'Trailers parked'.
+Unlocks tab: 'Visit all cities' (`visited_cities` + `visited_cities_count`, all company+garage
+cities: 388 ETS2 / 289 ATS, same set as the unlock mods). Dealer unlock now uses that set too.
+Possible polish: group identical trucks in the template list (save 9 lists 1,185 rows).
+
+## Idea: used trucks (user, 2026-12-03)
+Both games store the used-truck market in the save: `used_vehicle_assortment.trucks[]` ->
+`used_truck_offer` units (`truck` = a full `vehicle` unit with parts, `price`,
+`expiration_game_time`, `lefthand_traffic`); `next_generation_game_time` = when the list refreshes.
+ETS2 test save has 28 offers. The existing Cloner can use an offer's `truck` as a template
+directly (buy N of a used truck, or as-new copies), or the app could build its own offers.
+
+## Copy from save (built 2026-12-05)
+Tab "Copy from save": pick any slot of any profile of the same game (or Browse a folder), Load it
+(read only), pick trucks (group rows work) or trailers (several = a set), tick garages, copy.
+Driver hiring and garage buying work as on the buy tabs; the price comes from the source save.
+- `Cloner.clone(name, as_new, source)` reads from `source.doc`, writes into this save with new ids.
+  A `trailer_def` from the other save is reused if this save has an identical one, else copied once
+  (`Cloner._shared`); `apply` adds the copies' own defs to `player.trailer_defs`.
+- `Order.source` = the SaveGame the template comes from; `plan_trucks/plan_trailers(source=)`.
+- Mods: `unknown_parts(source, target, units)` = parts not in parts_<game>.json.gz and not used
+  anywhere in the target save; `mods_missing` = the source info.sii `mod|` dependencies the target
+  lacks. Shown in the preview; on copy an "Copy anyway?" Yes/No warning (No = nothing changes).
+- Another game's save is refused. Test: `test_copy_from_save`.
+- Switching mods on (built 2026-12-05, `fleet_manager/mods.py`): `installed_mods(game)` = local
+  Documents\<game>\mod + Workshop content\<appid>\<id> in every Steam library (key
+  "mod_workshop_package.%016X" / local file stem). `find_mods(game, paths, prefer)` opens each mod's
+  archives (zip, HashFS v1/v2 - hashfs.py moved into fleet_manager, v1 added; "AEM!" locked = skipped)
+  and says which mod holds each unknown part; the source save's own mods are searched first (0.01 s),
+  a full scan of 206 mods ~2 s. GUI caches per (source, parts). Copy shows ModDialog: "Switch them on
+  and copy" / "Copy without them" / Cancel; no dialog when the mods are already on.
+  `mods.queue(save, entries)` adds "mod|key|name" to info.sii at once and keeps the profile change
+  pending; `storage.write_save` -> `mods.flush`: profile.sii backed up to
+  backups\<game>\<profile>\_profile\<time>\, entries APPENDED to active_mods = top of the game's list (wins; fixed 2026-12-05, first version put them first = bottom), written
+  as plain text. Result on save.mods_written ((added, backup) or the exception). Entry text comes
+  from the source save's dependencies (its exact name), else manifest display_name.
+  Test: `test_mods`. Real case: ETS2 Volvo FH 2024 paint fh6_xxl_0 = Frieren VOLVO FH5/FH6 Pack.
+
+Original notes:
+- The Cloner copies inside one save; it needs a donor-doc mode (read from the donor, write into
+  the target, new ids from the target's IdGen) - the old `ats_fleet_editor.py` Cloner did this.
+- `trailer_def` is shared inside a save, so from a donor it must be copied once (or matched to an
+  identical one in the target) and added to `player.trailer_defs`.
+- Check the parts' DLC/mods: compare the donor's info.sii `dependencies` (and part `data_path`s)
+  with the target's, and warn if the target profile lacks a DLC/mod the vehicle uses.
+- Same game only (ATS parts can't go into ETS2).
+- **Enable the mods too (user, 2026-12-04):** mods are installed per game and shared by all profiles,
+  so the app can switch them on for the target profile. Ask: "This truck needs mod(s) X, Y - enable
+  them for this profile too?" Yes -> enable and copy; No -> stop with a warning; plus a
+  "Copy anyway (without the mods)" override, clearly marked as the user's choice.
+  Where things are (checked, ATS whitevamp47):
+  - The profile's switched-on mods: `profiles\<id>\profile.sii` (ScsC, decrypt) ->
+    `active_mods[]: "mod_workshop_package.00000000522D0B31|GTM Kenworth W900B"` (package|name);
+    local mods look like `"ats_physics_fix|ats_physics_fix"`. List order: active_mods is stored BOTTOM to TOP of the Mod Manager list (see Mods tab section).
+  - A save's info.sii `dependencies[]` = the same strings with a `mod|` prefix (`dlc|` for DLC).
+    It lists EVERY mod active when the game saved, not just the ones a vehicle uses.
+  - Which mod a vehicle needs: its parts' `data_path`s that are not in the base-game/DLC price table
+    (data/parts_<game>.json.gz) come from a mod; to name the exact mod, look the path up in the
+    candidate mods' files (Workshop: steamapps\workshop\content\<app>\<id>\*.scs/.zip; local:
+    Documents\<game>\mod). Fallback: offer the donor's mods that the target profile lacks.
+  - Enabling = add the entries to the target profile.sii `active_mods` (game closed; write plain
+    text, back it up first) and to the target save's info.sii `dependencies`.
+  - DLC (`dlc|...`) can't be switched on by the app - the player must own it: warn only.
+
+## Recruitment agencies in Unlocks (built 2026-12-05)
+- Unlocks tab "Recruitment agencies" + CLI [A]: `unlocks.unlock_recruitments(save)` removes "screen.recruit", "screen.recruit_map", "screen.driverman" from `screen_access_list` (a new ETS2 profile has the first two locked) and adds every agency city to `economy.unlocked_recruitments`. info.sii `info_unlocked_recruitments` is re-synced on write.
+- Agency cities are NOT the garage cities: the unlock-mod builders find them on the extracted map (agency prefabs inside city areas): 139 ETS2, 81 ATS. `tools/build_price_table.py` reads them from those builds' game.sii templates (AGENCY_SOURCES) into parts_info "_agencies" (keeps the old list if a template is missing). After a map DLC: re-run the unlock-mod builder, then build_price_table.
+- `scripting_folder\Decrypted_current` lists 124 agencies - probably made with an older unlock mod that added every city.
+- test_unlock_recruit.
+
+## Step 3 (2026-12-04): Charge mode
+Money switch under the window header (and [M] in the text menu): **Free** (bank untouched) or
+**Charge my bank account**. In Charge mode the preview shows garage cost, total to pay, bank now
+and after; an order the player can't pay for is refused (`fleet.apply(..., charge=True)` raises
+before changing anything). `Order.garage_cost` / `grand_total`; `fleet.shortfall_money`.
+Prices from `def/economy_data.sii` (same in both games): `price_small_garage` 180,000 (buying gives
+a small garage), `price_garage_upgrade` 100,000. The tool buys garages as large = 280,000; an
+owned tiny/small garage upgraded to large = one upgrade, 100,000 (assumed - not checked what the
+game charges for tiny -> large). info.sii `info_money_account` follows via sync_info.
+**Bank loans (`fleet_manager/bank.py`):** format read from an in-game loan (ATS whitevamp47,
+save "10k-bank-loan-test-save", slot 110): `bank.loans[]` -> `bank_loan` unit with `amount` (still
+owed), `original_amount`, `time_stamp` (= economy.game_time), `interest_rate` (hex float, 0.23 =
+&3e6b851f), `duration` (weeks); the money is added to `money_account`; `loan_limit` unchanged.
+Offers from `def/bank_data.sii` (ETS2: 10k/23%/5wk, 50k/20%/5wk, 100k/18%/5wk, 400k/12%/10wk;
+ATS weeks 4/6/8/10). `bank.loan_limit` caps the total owed (500,000; 0 = bank not open yet).
+In Charge mode with "Take bank loans" ticked (text menu: asked when short), the shortfall is covered
+by as many 400k loans as needed plus the smallest offer that covers the rest.
+**Bank lock (user's idea, 2026-12-04):** a new profile has the bank locked - all in game.sii, nothing
+in info.sii: `"screen.bank"` in `economy.screen_access_list`, `bank.app_enabled: false`,
+`bank.loan_limit: 0`. Open = screen removed, `app_enabled: true`, `loan_limit: 500000` (the value
+in every ATS/ETS2 save on the PC). `bank.open_bank` does that; taking a loan calls it first, and
+the Unlocks tab has an "Open the bank" button. `screen_visit_list` (unvisited screens, for the
+game's "new" marker) is left alone.
+
+## Stock dealer trucks have refund 0 (user found it, 2026-12-04)
+A truck bought as-is from the dealer is saved with EVERY part's `refund: 0` (seen: ETS2 volvo.fh_2021,
+bought, sold, bought again - still 0); once customised the game fills the refunds in. The game's
+part `price:` values in the defs add up exactly to the dealer's "Original price" (118,270).
+So `SaveGame.price_detail` uses the refund when > 0, else the part price from
+`fleet_manager/data/parts_<game>.json.gz` (built by `tools/build_price_table.py` from C:\ets2_src /
+C:\ats_src - re-run after game updates/new DLC). Parts in neither (mod parts) count as 0 and the
+preview warns. Paint jobs: a custom paint's refund can differ from its def price (def 0, refund
+4,600), which is why the refund wins when present. Test save: `test_saves\ets2_stock_truck`
+(decoded copy of that profile's slot 2). Clones keep the template's refunds as they are.
+This price table is the seed for step 4's parts database.
+
+## Pinned rows (user, 2026-12-04)
+Garage list (sorted by City, the default): HQ (`player.hq_city`) first, then the garage your own
+truck is in ("you"), then A-Z/Z-A; other column sorts are plain. Truck/trailer lists: your own
+vehicle first ("your truck", from `player.my_vehicles[]` -> player_vehicles.vehicle, or older
+`player.my_truck`), then the one in use if different ("last driven", from
+`player.assigned_vehicles` / `assigned_truck`) - usually the same truck; a quick-job truck is
+rented, not in player.trucks, so it never shows. `Template.role` holds the label.
+
+## Used trucks (built 2026-12-04)
+Tab "Used trucks" (text menu [4]). `fleet.used_offers(save)` reads `economy.used_vehicle_assortment`
+-> `trucks[]` -> `used_truck_offer {truck, price, expiration_game_time, lefthand_traffic}`; the
+offer's `truck` is a full `vehicle` with parts (all refunds 0 -> new price from the part table).
+Offer trucks keep km (`odometer`, `integrity_odometer`) and worn-in wear (`*_wear_unfixable`, hex
+floats ~5-12%); fixable wear is 0; `license_plate: ""` (the game gives one on purchase).
+Used prices run ~75-110% of new (game's own prices; some cost more than new).
+- **As it is**: used price; `Cloner.clone(as_new=False)` keeps km, unfixable wear and fuel, clears
+  trips/cargo, purchase_time = now; afterwards `remove_offer` drops the offer, its truck and parts
+  (`SiiDoc.remove`), like buying it in-game. N copies of one offer are allowed.
+- **As new**: new price, 0 km / no wear (normal clone); the offer stays.
+- Empty plates get a new one in the player's format (`Cloner.plate_sample`: own trucks, buses,
+  trailers, then any plate in the save).
+- ATS distance is shown in miles = odometer x 0.621371, assuming the save stores km (not checked).
+Tests: test_used (ATS Decrypted_current, ETS2 slot4).
+Headings sort (click again = reverse); default "Offer ends in", soonest first (user's idea).
+Used trailers: built 2026-12-06, see "Used trailers + trailer value" below.
+
+## Used truck details + Unlocks status (2026-12-04)
+Hover a row in Used trucks -> a card like the game's (`gui.HoverCard`, `fleet.truck_details`).
+Checked against 4 ETS2 offers in-game (whitevamp472 autosave): all values match.
+- Part wear = the save's `*_wear_unfixable` (engine, transmission, chassis, cabin; wheels = max of
+  `wheels_wear_unfixable[]`), shown with decimals dropped (9.9% -> 9%) like the game.
+- Maintenance = +(odometer // 10000)% (58,219 km -> +5%, 94,417 -> +9%): matched 4/4 in ETS2;
+  ATS not checked. Condition stars not shown (formula unknown; all were 5 stars).
+- Engine power/torque = engine def `info[]` lines with @@hp@@/@@kw@@/@@nm@@/@@dg@@/@@rpm@@ swapped;
+  fuel tank = tank accessory `fuel_tank_size`/`tank_size`, else chassis `tank_size` (ATS shown in
+  gallons); steering = offer `lefthand_traffic` true -> Right-hand (ETS2 only).
+- Gearbox/cabin/chassis names: defs only hold locale keys (`@@transmission_zf_12as2330td@@`), and
+  locale.scs can't be extracted, so the name is built from the key ("ZF 12AS2330TD"; Actros shows
+  "Powershift G281 12" where the game says "PowerShift G281-12").
+- Data: `fleet_manager/data/parts_info_<game>.json.gz` (~16 KB), built with the price table.
+Unlocks tab: each section says "Already ..." in green and greys its button when done, else
+"X of Y" (dealer cities found / cities visited) or "Bank: locked".
+
+## Exact names from the game's locale.scs
+- Part and truck names now come from the game's own English text, not guesses.
+- `tools/hashfs.py` reads SCS HashFS v2 archives by path (pure Python, no packages). Paths are hashed with **CityHash64 v1.0.3** (1.1 gives different hashes), lower case, without the leading slash. locale.scs has no root listing, but `locale` and `locale/en_us` do.
+- `tools/build_price_table.py` reads `locale/common.sui` (brands, series) + `locale/en_us/*` and keeps the keys the parts use in `parts_info_<game>.json.gz` under `"_locale"`. Re-run after a game update.
+- `fleet.truck_name(save, truck)` = brand + series + cabin ("MAN TGX Euro 5 XL", "Mercedes-Benz Actros Low Roof Sleeper", ATS "Volvo VNL 2014 300"). Falls back to the model id (e.g. a mod truck).
+- `_ui` / `_key_name` look keys up in `_locale` first ("PowerShift G281-12"); the old guess is only the fallback.
+- Used trucks list column "Truck" and the hover card title use the full name.
+
+## Hover card in Buy trucks
+- Buy trucks list shows full names (`truck_name`) and has the same hover card as Used trucks (`MainFrame.truck_card`), plus Plate and Parked in.
+- `truck_details(save, truck, None)` = a truck you own: no Steering line (only offers store lefthand_traffic). Part wear = `*_wear` + `*_wear_unfixable`.
+- Engine/gearbox from a mod (not in the game's defs) shows as "cat10khp (mod part - no details)".
+- Later: the same card for trailers - Buy trailers (copy), Used trailers, and new trailers. Sortable headings there too.
+  DONE (user confirmed 2026-12-06): Buy trucks, Used trucks, Buy trailers and Used trailers all sort by heading.
+
+## Trailer hover card (Buy trailers)
+- No used trailer market in the save (used_vehicle_assortment only has trucks), and new trailers aren't in the save, so the card is on Buy trailers.
+- parts_info now also holds accessory_trailer_data (brand/series info) and accessory_trailer_body_data (body name).
+- `fleet.trailer_name` = brand + series + body ("A-SPL-22 Dropdeck", "Kässbohrer K.SLL Wood 3 / 3H - 24 / 30" - series dropped when the body name starts with it).
+- `fleet.trailer_details`: body, chassis, axles/length/masses from the save's trailer_definition unit (ATS in ft/lb), coupled units (slave_trailer chain), mileage, part wear.
+- `MainFrame.vehicle_card(kind, unit)` serves both Buy trucks and Buy trailers.
+- DONE: sortable headings on the Buy trucks / Buy trailers lists (user confirmed 2026-12-06).
+
+## Trailer card = the game's trailer card (fix: A-SNZ-20 showed "Jeep")
+- Doubles/triples are a chain of units (slave_trailer). The first unit can be a jeep/dolly with no body, so names and details now read the whole chain (`_trailer_chain`).
+- Only the first unit has a trailer_definition (axles, length, masses, chain_type, body_type are for the whole set); slave units have `trailer_definition: null`.
+- Name = series + body + trailer type: "A-SNZ-20 Wooden-Aluminum Lowboy Triple", "A-SSP-21 Vertical Bottom Dumper R.M. Double".
+- Chain type names: the locale key is the chain type itself (rmdouble = "R.M. Double", tpdouble, bdouble, hct), then chain_<type>.
+- Body type: locale key = body_type ("lowboy"); typical cargo = body_cargo_types_<body_type>.
+- parts_info trailer extras: body "s" = inside size (w, h, l in m), chassis "la"/"sa" = liftable/steerable axle counts.
+- ATS sizes in feet/inches (26', 8' 6"), ETS2 in metres. Numbers in trailer_definition may be hex floats.
+
+## Sortable Buy lists + trailer sets (bulk copy)
+- Buy trucks / Buy trailers headings sort (click again = reverse, arrow shows). Pinned rows (your truck, last driven, your trailer) stay on top. Default = the save's order.
+- Buy trailers: Ctrl/Shift-click several trailers = a set; each ticked garage gets the whole set x "per ticked garage".
+- "One of each kind I own (N kinds among M trailers)" highlights one trailer per configuration (`fleet.one_of_each`); picking rows by hand unticks it.
+- Same kind = `fleet.trailer_config`: the data_path of every part of every coupled unit (colours, plates, wear, km ignored). ATS fleet test save: 145 trailers -> 17 kinds.
+- `Order.set_items` [(unit, price)]: `items`, `set_price`; count = placements x items; Charge mode pays each trailer's own price. `plan_trailers` takes one unit or a list.
+- CLI still copies one trailer at a time.
+
+## Bulk sell (trucks and trailers) - Sell tab
+- Sell tab: Trucks / Trailers toggle, multi-select list (same columns, sorting, hover card), buttons "Highlight all in ticked garages", "Highlight all", "Clear highlight". Nothing highlighted at start.
+- Confirm = `SellDialog`: bold red "WARNING / You are about to SELL N TRUCKS!" box, Cancel is the focused default, Esc cancels.
+- Value: def/economy_data.sii `truck_refund: 0.6` -> 60% of save.price (all parts incl. slave trailers). No trailer figure exists in the game, so trailers use 0.6 too. Charge mode adds it to the bank; Free mode leaves the bank alone.
+- `fleet.plan_sell(save, kind, units)` -> SellOrder (units [(unit, value)], skipped [(unit, reason)], drivers_left). Never sells the player's own / in-use truck or trailer, or the truck in the player's driver slot.
+- `fleet.apply_sell`: removes from player.trucks/trailers + the log at the same index; truck garage slot -> null (its AI driver stays, idle); trailer dropped from garage.trailers; driver_ai fields pointing at it (assigned_trailer, adopted_truck...) -> null; deletes unit, parts, slave chain, log + log entries, but keeps anything still referenced from outside; trailer_def dropped from player.trailer_defs only when no owned trailer uses it.
+- Refs found in the ATS fleet save: trucks <- player.trucks, garage.vehicles, player_vehicles.vehicle (own truck only); trailers <- player.trailers, garage.trailers, driver_ai.assigned_trailer. economy_event unit_link points at drivers, not vehicles.
+- Money-cheat paint mods (e.g. paint_job/money30.sii, refund 4,264,467,296) make a truck's price - and sale value - huge; that is what the game pays too.
+- tests: test_sell (17 checks, write + reload).
+- Speed: `SiiDoc.remove()` scans the whole file per unit - selling 1,181 ETS2 trucks (~47k units with parts, 184k segments) took 5+ minutes. Use `SiiDoc.remove_many()` (one pass) for bulk deletes: now 0.3 s. GUI `busy()` shows a watch cursor + "please wait" in the bottom bar while adding / selling / writing.
+
+## Purchase record (Free-mode buys can't be sold for money)
+- `fleet_manager/ledger.py`, SQLite file `purchases.sqlite` in the app folder (Python's sqlite3, nothing to install). Table purchases(game, profile, plate, kind, mode free/charge, paid, added).
+- Keyed by game + profile folder + license plate: the game renames _nameless ids on every save, plates stay; every copy the tool makes gets its own plate.
+- fleet.apply notes each new truck/trailer (paid = unit price / set item price in Charge mode, 0 in Free); apply_sell notes the plate as sold. Kept on `save.ledger_pending` and stored only by storage.write_save (after the game file is written) - discarded changes never count.
+- plan_sell: "free" -> sells for 0; "charge" -> 60% of what was paid; not on record (bought in the game, or added before the record existed) -> 60% of the price. SellOrder.record marks them; Sell list shows "(added free)", preview counts them.
+- Limits (guard rail, not anti-cheat): deleting the file or changing a plate in the game resets it.
+- Tests point ledger.DB_PATH at the temp folder - never the real file. test_purchase_record.
+
+## AI drivers - Drivers tab
+- Every save (ATS and ETS2, any size) holds the same 354 `driver_ai` units driver.1..354 = the game's fixed driver identities (+ one driver_player). Unhired ones sit in economy.driver_pool (and economy.drivers_offer = the agencies' current offers - see "Agency offers" below). Never create new driver ids. => at most 353 AI drivers; a 1,181-truck fleet can't be fully staffed.
+- A hire (from the ATS fleet save + Decrypted_current): driver leaves driver_pool -> player.drivers (+ "0" in driver_flags, driver_readiness_timer, driver_undrivable_truck_timers; driver_quit_warned is not parallel) -> garage.drivers[slot] (slot = its truck's slot); hometown = current_city = garage city; state 1 (idle); training_policy = the one most hired drivers have (1 with default "balanced"; pool has 0); one economy_event {time: game_time + 30, unit_link: driver, param: 3} inserted into the time-sorted economy_event_queue.data. Idle hired drivers all have exactly such a param-3 event a few game minutes ahead; working ones have 1/2/4.
+- Hire fee: def/economy_data.sii driver_hire_cost 1500 (ATS $ / ETS2 EUR) -> Charge mode only.
+- `fleet.plan_drivers(save, garages, pair, hire, across)` -> DriverOrder(moves [(src, truck slot, dst, driver slot)], hires [(garage, slot, driver)], short). Pairs idle drivers (driver, no truck) with driverless trucks: same garage first, then across ticked garages (the truck moves - trucks have no garage link of their own). Hires from the pool, most experienced first. `apply_drivers`, `driver_counts`, `driver_pool`.
+- validate: a driver both hired and in driver_pool/drivers_offer is a problem.
+- Sold trucks' drivers stay idle in their garage (tested in ATS by the user: no complaints from the game).
+- Names + gender: locale.scs `locale/en_gb/driver_names.sii` (only en_gb has it; path found in amtrucks.exe "/locale/%lang%/driver_names.sii"): `name[N]: "+Sophie I."` = driver.N; the file's own comment: "Prefix female names with +". 355 names in both games (ATS 89 women, ETS2 88). Not in the save. build_price_table stores them as parts_info "_drivers" {"N": raw name}.
+- `fleet.driver_name`, `driver_gender` ('F'/'M'), `driver_pool(save, gender)`, `plan_drivers(..., gender='F'|'M'|None)`; driver_counts has pool_f. Drivers tab: "Hire: Anyone / Women only / Men only" (remembered in state), status shows the pool split, preview lists the names hired. Mix by ticking some garages for women, then the rest for men.
+- Portraits: base.scs material/ui/driver/N.tobj, 256x256 BGRA, stored GDeflate-compressed (HashFS method 3, header 04 FB) - tools/hashfs.py can't read those (not needed now).
+- City names (fixed 2026-12-06): `_cities` used def/city `city_name` = local spelling ('Αθήνα', 'Köln', 'Београд'), so Greek/Cyrillic cities sorted after Z and looked missing (user: Athens and Kalamata "not shown"). Now `read_cities(src, loc)` uses `city_name_localized` translated from locale.scs (the English game's names: Athens, Cologne, Belgrade, Munich - 79 ETS2 names changed; ATS only fixed 'East St. Louis ' trailing space). parts_info `_cities` was refreshed in place (the rest of the tables untouched).
+- Accented names the game itself keeps (Ålesund, Örebro, Łódź, Šiauliai, Zürich…) sorted after Z too: city lists now sort/search with `fleet.name_key` (lowercase, accents stripped, ł/ø/ð/ß… folded), so Łódź sits between Lleida and London and typing 'lodz' finds it. Used for the garage list, relocate list, hired-drivers garage column and the CLI.
+- Garage list: second row of tick buttons "Tick owned with free truck slots" / "Tick owned with free driver slots" (a drivers[] slot that is null; the player seat not counted). The Drivers tab only hires for trucks, so a free driver slot with no truck gets nobody.
+- Garage list: sortable "Drivers", "Women", "Men" columns (AI drivers only, the player not counted; numbers sort biggest first). `MainFrame.gdrivers(g)` -> (total, women, men), cached per fill_garages.
+- Hire with bought trucks: Buy trucks + Used trucks have "Also hire drivers for these trucks" + Anyone/Women/Men (shared `drv_gender`, remembered with `hire_with`). `fleet.plan_drivers_for(save, placements, gender)` -> DriverOrder (hires, ready = slot already has an idle driver, short = pool ran out). Attached as `Order.drivers`; `Order.grand_total` includes `driver_cost`, so the money check / loans / Charge cover it; `fleet.apply` hires right after placing the trucks (charge=False there - paid once with the order). Preview: names hired, idle-driver count, "NOTE: N truck(s) will sit idle without a driver". Meant to be reused by the copy-from-another-save feature. test_buy_with_drivers.
+- **Driver's rating + skills (built 2026-12-06).** Skills in the driver unit (names from def/skill_data.sii): long_dist, heavy (= "Valuable cargo"), fragile, urgent (= "Just-in-time"), mechanical (= "Eco-driving"), each 0-6; adr = bit mask of 6 hazard classes, counted as popcount(adr & 63). The game's "Driver's rating" = round(max(skills) x 5/6, 1) -> 0.8 1.7 2.5 3.3 4.2 5.0 (`fleet.RATINGS`); worked out from the user's ETS2 whitevamp47 screens: 7 hired + 4 agency drivers all match, ADR counts (Patricia Y.: mech 1, adr 2 -> 1.7). The game's Level is NOT in def files (Tina 5,758 XP shows "Level 4, 1158/2000"), so the app shows XP.
+  - `fleet.driver_skills`, `driver_xp`, `driver_rating`, `driver_matches(save, d, pick)`, `driver_pool(save, gender, pick)` with pick = {'rating': min, 'skills': {field: min}, 'sort': 'xp' | 'rating'} (rating sort = rating then XP). `plan_drivers(..., pick)`, `plan_drivers_for(..., pick)`.
+  - GUI `pick_widgets` (Drivers tab + both buy tabs, shared vars, remembered in state drv_rating / drv_sort / drv_skills): "Driver's rating at least" Any/0.8..5.0, "Best first: Most experience / Highest rating", "Skills at least" 0-6 per skill. Status shows how many in the pool match; previews list names with their rating; the "short" note names the filter.
+  - `fleet.hired_drivers(save, garages)` -> rows; Drivers tab list "Your drivers" (ticked garages, or all): Driver, Garage, Truck, Rating, 6 skills, XP; headings sort. test_driver_rating.
+- **Hiring from the recruitment agencies (built 2026-12-06).** economy.drivers_offer is parallel to economy.unlocked_recruitments (one offer per unlocked agency). The user hired 10 agency drivers in ETS2 whitevamp47 (save 16 -> 17; replaying with the app on a copy of 16 = identical offers / pool / player.drivers / garages / money): each hire costs 1,500 like a pool hire; the hired driver's offer slot is refilled with the first driver of economy.driver_pool, or set to "null" once the pool is empty (the list keeps its length). The driver itself gets the same as a pool hire (hometown = current_city = garage city, state 1, training_policy = new-hire training, a param-3 event ~25-35 min ahead; slot_truck_* the game fills in later).
+  - `driver_pool(save, gender, pick, agencies=True)` = free pool + agency offers (agencies=False = pool only); `apply_drivers` does the refill/null. `driver_counts` has pool, offers, hireable; Drivers tab: "Can be hired: N (X in the game's pool + Y at recruitment agencies; ...)". test_agency_hire.
+  - Before this, the user's save had pool 0 and 139 offers, so the app said "out of drivers" while the game could still hire 139.
+- **Dismiss / relocate / skill training (built 2026-12-06)**, copied from the user's own ETS2 whitevamp47 saves "before letgo" (slot 12) -> "after dismiss of 1 driver" (13) -> "after relocate of one driver" (14) -> "after skills priority of 1 dri" (15). Replaying them with the app on a copy of 12 gives the game's own result unit for unit (only slot_truck_axle_count/mass differ, see below).
+  - Dismiss (Suzan V., driver.113, idle in Aarhus): garage.drivers[slot] -> null (truck stays), driver leaves player.drivers and the same index of driver_flags / driver_readiness_timer / driver_undrivable_truck_timers, its param-3 economy_event is removed (queue + unit), it is appended to economy.driver_pool, state 2147483649 (0x80000001), training_policy 0; hometown/current_city kept. No money. `fleet.dismiss_drivers`.
+  - Relocate (Naomi C., driver.201, Aalborg seat 3 -> Rostock seat 0, which had a driverless truck): seats swap null/driver, hometown = current_city = new city; the truck stays in Aalborg. The game also refreshed slot_truck_axle_count/mass for the new truck - 213 of 215 hired drivers in that save still have the defaults (2 / 10000), so the app leaves them. Events untouched. `fleet.relocate_drivers(save, drivers, garage)` fills `driver_slots` (free seats, trucks first); refuses when too few.
+  - Training: per driver `training_policy` number. From the user's "skills training save" (slot 16: one driver per choice, replayed by the app on a copy of 15 = identical): 0 Random, 1 Balanced, 2 ADR, 3 Long Distance, 4 High Value Cargo, 5 Fragile Cargo, 6 Just-In-Time Delivery, 7 Ecodriving - NOT menu order (menu: Balanced, Random, Long, High Value, Fragile, JIT, Eco, ADR). `fleet.TRAINING`.
+  - economy `default_training_policy` = "Preferred skill training priority when hiring a new driver", saved as a name: random/balanced/adr/long/valuable/fragile/jit/eco (balanced + long seen in saves, the rest from eurotrucks2.exe strings). The game gives it to every new hire (user confirmed), so `apply_drivers` now uses `hire_training(save)` (falls back to the most common hired policy). GUI: "Skill training for every driver hired from now on" + Set (`set_hire_training`).
+  - Only idle drivers (state 1) - `can_change_driver` refuses others (the game saves were made with idle ones).
+  - GUI: under "Your drivers" (multi-select): Dismiss, "Relocate to" (owned garages with free seats, "City (N free)") + Move, "Skill training" Random/Balanced + Set; Training column. test_dismiss_relocate.
+- Not done (drivers): nothing known left from the user's list.
+- tests: test_drivers (14 checks, write + reload). Big ETS2 copy: 353 hired in 0.6 s.
+
+## Grouped truck and trailer lists (Buy, Sell, Copy)
+- `fleet.truck_config(save, truck)`: sorted (data_path + colour fields) of every accessory - same parts and paint/wheel colours = identical; plates, driver-plate text, refunds, km, wear ignored. `fleet.group_identical(save, templates, kind)` (trailers use trailer_config). ATS fleet save 305 trucks -> 8 groups; the 1,181-truck ETS2 save -> 1 group.
+- GUI: truck trees use show="tree headings" (#0 = expand arrow). Group row iid "grp:<first unit>", values "Name   xN", price of the first, "N garages", "N trucks"; children = the trucks. Pinned rows (your truck / last driven) and one-offs stay plain rows. Checkbox "Group identical trucks" (shared, state["group_trucks"], default on).
+- `MainFrame.picked_units(tv)`: highlighted rows -> units (a group row = all its trucks). `select_units(tv, units)`: a fully covered group is highlighted as its row, partial ones open with the trucks highlighted. Buy trucks uses the first picked unit as the template; Sell uses all. Hover on a group: first truck's card + "Copies: N".
+- Trailer lists are grouped too (added 2026-12-05, Buy trailers / Sell / Copy from save): key `fleet.trailer_look` = per coupled unit, sorted (data_path + colours) of its parts plus the trailer_def's fields (stricter than `trailer_config`, which ignores paint and drives "One of each kind"). Own setting state["group_trailers"]; `group_var(kind)` / `on_group(kind)` refill every list of that kind. `tv.group_one` (Buy/Copy trailer lists, which pick sets): a group row = ONE trailer of that kind; Sell: the whole group. "One of each kind" highlights through `select_units`. Big ETS2 save: 3,558 trailers -> 3 groups in 0.2 s.
+
+## Truck count: in total / per garage / fill
+- Buy trucks and Used trucks have 3 choices: "This many in total" (spread round-robin, 5 = one each in 5 garages), "This many per garage" (1-5, each ticked garage gets N; what doesn't fit = shortfall), "Fill every free slot".
+- `plan_trucks(..., per_garage=N)` / `plan_used(..., per_garage=N)`. GUI helper: `count_choices` / `count_choice`. Typing in a box selects its choice.
+
+## Real city names
+- `tools/build_price_table.py` reads def/city/*.sui (`city_name`) + def/country/*.sui (`country_code`) into parts_info "_cities": {id: name}. ATS 297, ETS2 399 cities.
+- A name used twice gets the state/country code: "Aberdeen, SD" / "Aberdeen, WA", "Kansas City, MO".
+- `savegame.city_name(game, id)`; `Garage.label` = the name; Template.garage (Parked in) uses it. Unknown city (mod map, new DLC) -> title-cased id.
+- Ids stay for matching (hq_city, garage.<id>); search in the GUI and CLI matches the id or the name.
+
+## Mods tab, step 1 - read only (built 2026-12-05)
+- Tab "Mods" (last tab), read the first time it is opened (~1-3 s, `mods.all_mod_info`), cached per
+  game; "Read the mods again" re-reads. Rows: icon (Pillow thumbnail), # (1 = top of the game's list,
+  wins), name, category, version, build loaded, Workshop/Local, status. On mods in game order, then a
+  divider row and every installed mod that is off. Separators: bold blue rows "---- name ----".
+  Filters: All / On / Off / Separators / Problems + Find. Details below: big icon, author, version,
+  categories, Workshop id, position, builds ("the game 1.62.2.2 loads 'universal'"), folder,
+  description (game markup tags stripped by `plain_description`).
+- ORDER (checked in game.log.txt + the user's markers): the game mounts active_mods in array order and
+  later mounts override earlier ones, so active_mods[0] = BOTTOM of the Mod Manager list and the last
+  entry = top (wins). TheSimGuy markers come right after their own mods in the array.
+- Names: Workshop manifests often have no display_name - the game shows the Workshop title. Local
+  copies of it: game.log.txt "Active workshop mod ID <id> (name: X, version:", every profile's
+  active_mods and recent saves' info.sii dependencies (`known_names`). For Workshop mods that name
+  wins over the manifest's; else manifest; else first description line; else "Workshop item <id>".
+- Game version: <library>\steamapps\common\<game>ersion.scs (version.sii, HashFS v2), else
+  game.log.txt `g_game_version`. Build choice (`pick_build`): first versions.sii entry whose
+  compatible_versions match, else the first with none; matched the game's own choice for 31/31 ATS
+  and 205/205 ETS2 mods (game.log mount lines).
+- Separator = manifest + icon/description only (no folders, no archives) and no problem. Locked
+  ("AEM!" or password zip) mods: status stays On/Off, details say locked (the game still loads them).
+- Test: `test_mod_info`.
+
+## Mods tab, step 2 - change the list (built 2026-12-05)
+- Working copy `self._mod_active` (top first) vs `self._mod_orig` (as on disk); `mods_dirty()`; rows
+  not yet saved say "(not saved)"; red "Mod list changed - not saved yet"; App.unsaved() counts it
+  (quit / other save ask first). "Read the mods again" keeps unsaved edits (new on-disk mods, e.g.
+  from Write save's Copy-from-save switch-on, are put on top of them).
+- Switch on / off (button or double-click): a mod goes to the TOP, a separator to the BOTTOM (so it
+  starts as an empty section instead of taking over the loose mods under it).
+- Up / Down / To the top / To the bottom: `mods.move_in_list(items, i, where, markers, sections)`.
+  "Move separators with their section" (default on): a separator's section = it + the mods under it
+  down to the next separator. Up/Down swap it with the neighbouring SECTION. Where there is no
+  section to swap with - loose mods above it, or its section runs to the end of the list - the
+  separator row moves alone, so mods join/leave its section but never change order. (Fixed
+  2026-12-05 after the user's ETS2 test: a lone separator just switched on jumped to #1 on Up and
+  then couldn't move down - its "section" was the whole list.) A normal mod always moves one row
+  (into or out of a section). Test: `test_mod_moves`.
+- "Copy the list from another profile...": ProfileListDialog, Replace (exact list and order) or Add
+  the missing ones (to the top, in their order); mods not installed on this PC are skipped.
+- Save mod list (own button, the user's choice - not Write save): game must be closed;
+  `mods.save_active(game, folder, entries bottom-to-top)` backs up profile.sii to
+  backups/<game>/<profile>/_profile/<time>/ then rewrites active_mods only (plain text).
+  Discard changes; "Restore a mod-list backup..." (`profile_backups`, `restore_profile`, which backs
+  up the current one first).
+- Entries written like the game does (`mods.entry`): '|' dropped from the name, non-ASCII / quote /
+  backslash as \xNN UTF-8 bytes; names read from profiles are shown decoded (`unescape`).
+- Checked on a copy of ATS whitevamp47 (every action, save = what was shown, restore = original).
+  Test: `test_mod_list`. Steps 3) auto order and 4) clashes are built - see below.
+
+## Mods tab, step 3 - suggested order (built 2026-12-05)
+- "Suggest an order" button (save row). Changes only the working list: nothing is written until
+  Save mod list; Discard changes goes back. Not official rules - the usual community order.
+- `mods.GROUPS`, top (wins) to bottom: backgrounds/loading screens, UI, graphics & weather, sounds,
+  physics, AI traffic, interiors, tuning parts, paint jobs, trucks, trailers, cargo, other,
+  models/yards, maps. `mod_group`: manifest categories (first hit in `_CATEGORY_GROUP`: map > truck
+  > trailer > cargo > graphics ...); loading/background names with ui/other = backgrounds; mods with
+  no categories and all separators go by words in the name (`_WORD_GROUP`).
+- `suggest_order(items, infos, add_markers)` -> (list, report):
+  - no separators on: whole list sorted by group, the user's order kept inside a group;
+  - separators keep the user's order; each mod goes under the separator of its group; mods under a
+    separator of unknown kind (user's own section) stay there; a group with no separator goes to the
+    closest group's separator (tie = the one further down: interiors -> tuning parts);
+  - fixes/patches/add-ons/compat (`_FIX`) go above their group; "load above/below X" in a mod's
+    name/description is followed when X names active mod(s) of one group (`_hints`);
+  - mods not installed go to the bottom.
+- `missing_markers`: before sorting, the app offers to switch on installed-but-off separators for
+  groups that have mods but no separator (Yes / No = sort without / Cancel). An added separator goes
+  in above the first separator of a later group.
+- Checked on copies: ATS whitevamp47 (7 separators offered, 32 mods moved) and ETS2 MaeLing (4
+  offered, 10 moved); saved list on disk == shown; clicking again says already in order.
+  Test: `test_mod_suggest`. Step 4) clashes is built - see the next section.
+- Tightened (user report, 2026-12-05): many Workshop mods have no category (e.g. "ATS to ETS2 Extra
+  Lights + Lighting More Mounting Points" was sorted as weather from the word "Lighting"; Mods Studio
+  paint jobs had none and were named "blue]This mod was created using Mods Studio 2").
+  - Two steps: manifest categories first; when there are none (or only "other") `content_group`
+    reads the mod's def/ paths (`_def_files`; multi-DLC mods: base/def): map/, new truck, new
+    trailer, def/cargo, weather/climate, physics, addon_hookups / accessory / engine (= tuning,
+    checked before AI traffic: truck mods carry an AI copy), paint_job, sound, ui, models.
+  - "New truck/trailer" = a folder the game itself doesn't have: `game_vehicles(game)` lists
+    def/vehicle/truck + trailer_owned from the game's def.scs and dlc_*.scs (0.3 s). So parts packs
+    and "Everything unlocked" (which touch the game's own trucks' engines) are tuning, F-MAX is a truck.
+  - Category column shows the files' group in brackets when the manifest has none, e.g. "(paint jobs / skins)".
+  - Names: `description_title` skips colour tags and boilerplate lines (Mods Studio, links, "do not
+    distribute", "supported trucks"); a long first line is cut at a word with "..." (never skipped
+    for a later line: that gave "Expected a bit clipping here and there." for 7 co-driver mods);
+    else from the files: "Paint job - volvo.fh16_2012, scs.box" / "Parts - daf.xf, ..." (files are
+    also read for mods with a category when they have no display_name). Mods with nothing local to
+    go on stay "Workshop item <id>" until the game logs their Workshop title.
+
+## Mods tab - install date, newest first (built 2026-12-05)
+- `ModInfo.installed` = `mods.install_time(path)`: the mod folder/file's creation time (st_birthtime).
+  Checked: Steam keeps the folder on updates, so it is the first-install time; Steam's own
+  appworkshop_*.acf "timetouched" is reset on every check (all 224 items had the same time) - no use.
+- "Installed" column ("today", "yesterday", else the date) and in the details line.
+- Checkbox "Newest installed first (mods not on)": sorts the installed-but-off part newest first;
+  the 'on' part always keeps the game's load order. Remembered in settings.json next to the
+  app (`mods.setting` / `set_setting`, key "mods_newest_first") - a general file for app settings.
+- Found while testing: GA071MA engine pack (engines for ~40 trucks incl. modded ones) was "truck":
+  a new truck now needs its own cabin; parts (engine/transmission/accessory) are checked before
+  physics. Description lines "Autor:/Author:/Credits" are skipped for names.
+
+## Mods tab - names from the Steam Workshop (opt-in, built 2026-12-05)
+- Checkbox "Check mod names on the Steam Workshop" (user's wording: one-time connection, no account
+  details). Off by default; off = the app never connects. This is the app's ONLY network use.
+- `mods.fetch_steam_names(ids)`: POST to Steam's public ISteamRemoteStorage/GetPublishedFileDetails
+  (no key, no login), 100 ids per call, sends only the Workshop item numbers. Every answer is kept,
+  removed/private ones too (empty title), so each item is asked once. Runs in a thread (`steam_fetch`
+  in gui), started when the box is ticked and on each load of the Mods tab for new mods only.
+- Kept in `steam_names.json` next to the app: {"on": bool, "items": {id: {title, tags}}}.
+- `apply_steam_names(infos)` (only while on): the Steam title replaces the name (it's what the game
+  shows), the PC's name is kept in `info.local_name` and shown in the details with the tags. Fixes
+  separators too ("MOD Category Separator" -> "MOD 11 Paint job Skins Category Separator").
+- Workshop tags = third opinion for grouping (`tag_group`, `_TAG_GROUP` built from the tags seen
+  on this PC: Paintjobs, Truck parts, Cabin accessories, Light bars, Interiors, Weather Setups, ...),
+  after manifest categories and files. Category column: "(tuning parts, tag)".
+- This PC: ETS2 220 asked -> 212 titles (8 removed from the Workshop), ATS 51 -> 51; ~3 s.
+  Test: in `test_mod_suggest` (Steam faked).
+
+## Mods tab, step 4 - clashes: mods that replace the same files (built 2026-12-05)
+- `mods.find_clashes(items, infos, game, progress)` -> {(key_a, key_b): [file names]} for the mods
+  that are on (separators and locked mods skipped). Who wins is NOT stored: `clash_winner(items, a, b)`
+  = the one higher in the list (smaller #), so moving mods updates the text without a new check.
+- Compared by path hash (`hashfs.path_hash`): HashFS archives only have hashes; zip/folder names are
+  hashed (pure-Python CityHash - the slow part). Names for HashFS files are looked up afterwards only
+  for shared files (`_Pack.walk_names` over the folder listings); 0 unnamed of 6482 on this PC.
+- Not counted (`mod_file_list`): root files (manifest, icon, description), folders, automat/
+  (generated .mat files named after their content), and files byte-for-byte the same in every mod
+  that has them (read both copies; `_Pack.read_hash`). This cut ETS2 all-mods pairs 2069 -> 162.
+- File lists cached per mod in cache/mod_files_<game>.pickle next to the app, keyed by the loaded
+  build's (path, size, mtime). All 225 ETS2 mods on: 30 s first time, 4 s cached; real profiles
+  (10-35 mods on) 0.1-1.3 s first time.
+- `file_kind`: settings (def), map, sounds, UI, UI images, models / textures, textures, other.
+- GUI: runs in a thread by itself whenever the SET of mods that are on changes (and after "Read the
+  mods again"); label in the save row ("⚠ N clash(es) ... (Show: Clashes)"); Show: "Clashes"; clashing
+  rows amber with "⚠N" in Status; details (text box) list each other mod, file count by kind, up to 4
+  files, and whose copy is used + "move this mod above #n" hint.
+- Found on this PC: ETS2 MaeLing "Everything unlocked at Level 0" vs "Volvo FH5 Improved Dashboard"
+  (3 interior .sii); ATS whitevamp471 ats_physics_fix overrides Real Traffic Density's
+  def/traffic_data.sii, Engines and transmissions vs CAT C15 6NZ Stock sound (225), GTM Fixes over
+  the GTM trucks (intended). Test: in `test_mod_suggest` (made-up zip mods).
+- Not handled: multi-DLC layout mods (base/, dlc_*/ folders) are compared as-is (their base/ paths
+  don't line up with other mods' root paths).
+  - Name words: "lights / light bar / beacon / mounting" -> tuning before "lighting" -> graphics.
+  - Result on this PC: ETS2 36 mods without a category -> 30 placed by their files; ATS 13 -> 5.
+
+## Idea: Mods / load order tab (user, 2026-12-05 - step 1 built, see above)
+Simple mod manager for one profile: icon + name + category, on/off, reorder, copy a mod list from
+another profile, switch on the mods a copied truck needs (the deferred Copy-from-save piece), and an
+automatic order offered as a suggestion (no official rules: category-based, user can undo).
+Plan: 1) read and show only  2) enable/disable/reorder/copy list (backup profile.sii, game closed)
+3) auto order suggestion  4) maybe conflict detection (mods replacing the same files).
+All four steps are built (clashes = "Mods tab, step 4" above).
+What was checked (read only, this PC):
+- Enabled mods + order: profile.sii `active_mods[]` ("package|name", last entry = top, wins). Installed mods:
+  Documents\<game>\mod (folders, .scs, .zip) and Workshop C:\SteamApps\steamapps\workshop\content\
+  <227300 ETS2 | 270880 ATS>\<id>\ (Steam path from HKCU\Software\Valve\Steam SteamPath; other
+  libraries in steamapps\libraryfolders.vdf). ETS2 205 Workshop mods, ATS 51.
+- manifest.sii `mod_package`: display_name, package_version, author, category[] (e.g. "ui", "other"),
+  icon (a .jpg in the mod root - Pillow 12 is installed, Tk can't show jpg alone), description_file.
+- Workshop mods updated across game versions (the author adds a build per game update and keeps
+  the old ones for players on older game versions): versions.sii lists `package_version_info` units: package_name (a
+  folder/.zip/.scs next to it) + compatible_versions[] ("1.57.*"); a unit with none = the newest /
+  fallback; `informational: true` = only an info package (not loaded). Pick like the game does: the
+  package whose compatible_versions match the game version, else the fallback. 30 ETS2 + 9 ATS mods
+  have several builds (one ETS2 mod has 24, one per game update). Only one build is ever loaded.
+- Separator mods ("Mod Marker ..." by TheSimGuy, ATS Workshop 37070xxxxx..3708049602): a zip with only
+  manifest.sii, manifest.jpg, description.txt - no game content. Detect = no files besides those, show
+  them as section headers in the list; the auto order should keep the user's markers as anchors.
+
+## Used trailers + trailer value (built 2026-12-06)
+The game has NO used-trailer market. Researched (user's request) before building:
+- A trailer unit stores the same history as a truck: `odometer` / `integrity_odometer` (+ `_float_part`),
+  `chassis_wear`, `trailer_body_wear`, `wheels_wear[]` (ONE value per axle, not per wheel; empty array
+  until worn), each with a `_unfixable` (worn-in) twin, plus cargo_damage.
+- Scan of every save in every profile (read-only): ATS whitevamp47 saves 44/45 hold a company JOB trailer
+  with 65,332 km (the game spawns job trailers with km) and an owned AI-driven trailer with 1,474 km and no
+  wear (AI driving adds km, no wear). Player driving adds all wear (ETS2 MaeLing, 77 km).
+- Trailer Manager "Distance on job / Cargo / Weight transported" = player.trailer_utilization_logs
+  (total_driven_distance_km), NOT the odometer. The game shows the odometer nowhere.
+- In-game test (user, ETS2 whitevamp47, "Used trailer TEST" = copy of autosave, 4 identical Kiel reefers,
+  parts 108,530 incl. 8,250 paint):
+
+  | plate | km | worn-in | repairable | stars | sell | Total Restore |
+  |---|---|---|---|---|---|---|
+  | TEST1 | 0 | 0 | 0 | 5 | 100,280 | greyed out |
+  | TEST2 | 150,000 | 0 | 0 | 5 | 88,249 | 132,383 |
+  | TEST3 | 150,000 | 10% | 0 | 4 | 77,849 | 132,383 |
+  | TEST4 | 150,000 | 10% | 20% | 4 | 67,449 | 132,383 |
+
+  Rule (`fleet.trailer_value`): parts without the paint job; x (1 - km/1,250,000) (game 88,249 vs 88,246);
+  minus (repairable + 2 x worn-in) x chassis part price (chassis_wear) and x body part price
+  (trailer_body_wear). Wheels wear does not count. Stars follow worn-in wear only. Total Restore
+  (`fleet.restore_price`) = per part 1,000 + 1.1 x price (def/service_data.sii), any km/wear enables it,
+  same price regardless of wear. Buy price new = all parts incl. paint (108,530, confirmed in-game).
+  Measured in ETS2 only; ATS assumed the same. Only one km point measured (linear assumed).
+- Sell tab: trailers now use trailer_value (was 60% of price - wrong for trailers). Trucks still 60%
+  (economy_data truck_refund, not checked in-game). Free-added stays 0.
+- Tab "Used trailers": `fleet.used_trailer_offers` = for each kind you own (one_of_each), 3 offers in km
+  bands 20-150k / 150-350k / 350-600k, worn-in = km/4,000,000 x 0.8-1.2 (max 15%) on chassis, body, wheels,
+  repairable 0; price = trailer_value in that state. Seeded by game day + kind hash, so the same all day.
+  `plan_used_trailer` -> plan_trailers + unit_price + Order.used_trailer=(km, worn); apply clones as new then
+  `make_used`. Offers stay after buying (app-made). GUI reuses the listed offers (0.4 s to build on 3,558).
+  Tests: test_used_trailers (ATS fleet save).
+
+
+## Parts map - which part fits which (built 2026-12-06, first step of the truck configurator)
+- User's idea, checked in the defs: `def/vehicle/truck/<model>/` holds every part of that truck
+  (engine, transmission, chassis, cabin, paint_job, interior, head_light, accessory/<slot>/);
+  the save's `data_path` is the same file path. `data.sii` lists fallback[] ("slot|file"), require[]
+  (slots every truck fills) and defaults[].
+- Not everything in the folder fits every version: parts carry `suitable_for[]` / `conflict_with[]`
+  with other parts' unit names ("l2h1.volvo.fh16_2012.cabin", the last word is the part type;
+  '*' wildcards, e.g. "*.volvo.*.chassis"). Cabins list their chassis; deflectors, interiors,
+  paint jobs list cabins; some cabins say conflict_with chassis instead (ATS VNL 2025).
+- Wheels are shared folders `def/vehicle/[abfr]_(tire|rim|wheel|hub|nuts|disc|cover)`: tyres,
+  rims, wheels have no rules (fit any truck, as the user said); ~35 hub/disc/cover files are
+  brand-only ("*.volvo.*.chassis"); nuts/hubs clash with some hub covers.
+- **suitable_for = ANY listed part present** (not "one of each listed type"): checked on ~3,400
+  trucks in 8 save copies (ATS fleet 305 + 620, ATS 20, ETS2 1,215 x2, 34, 30): 0 problems.
+  The "each type" reading failed 4 dealer-built Scania R offers (trlr_cables lists chassis OR mg exhausts).
+  conflict_with is checked both ways.
+- One older copy (scratch ets2big, 2026-12-05, 1,181 x Volvo FH 2024 8x4 + L2H3 aero cabin + mod
+  engine cat797f) breaks the base rules (8 parts) - a parts mod probably loosens them. So mods can
+  change what fits: treat findings as warnings, never block on them.
+- Built by `tools/build_price_table.py` (also `--compat-only`, ~25 s for both games) into
+  `fleet_manager/data/compat_<game>.json.gz` (ETS2 55,836 parts / 443 KB, ATS 21,247 / 187 KB):
+  {"parts": {path: [unit, [suitable_for], [conflict_with]]}, "vehicles": {"truck/<model>": data.sii lists}}.
+  Covers def/vehicle/truck, bus, car + the shared wheel folders; trailers and addon_hookups
+  (lights/horns on model slots the defs don't describe) left out. Loader `savegame.compat(game)`.
+- fleet.py: `part_problems(game, path, others)`, `check_truck(save, truck)` -> {path: reasons},
+  `part_choices(save, truck, path, owned_dlc=None, strict=True)` (strict = nothing else on the
+  truck has to change; strict=False = the part itself fits, e.g. every cabin the chassis takes),
+  `swap_breaks(save, truck, old, new)` -> parts that would stop fitting, `part_group`, `part_dlc`.
+  A mod part (not in the map) gets the game's parts of that folder (mod engine -> the game's engines).
+- Example (ETS2 FH 2024 8x4, L3H3 8x4): strict choices = 10 engines, 8 gearboxes, 16 tyres,
+  148 paint jobs, cabin/chassis only the current one (interior, deflectors, paint depend on them);
+  loose: 4 cabins (L2H3 8x4 would leave the GT XXL interior and the paint job unfitted).
+- DLC: done exactly, see "Swap parts" below (the file-name mark was only a partial guess).
+- Bulk part swap: built, see "Swap parts" below.
+
+## Parts map, part 2 + Swap parts tab (built 2026-12-06)
+- **Trailers in the map** (user's idea): def/vehicle/trailer_owned/<model>/ (body, chassis,
+  paint_job, accessory/...) + shared trailer wheels t_wheel, trailer_wheel/*. ~27,700 trailer units
+  in 6 save copies pass the rules (unknowns = mod paint jobs and job/company trailers). Trailer
+  swaps are NOT built yet - the map is ready for them.
+- **@include**: paint jobs keep name, price and colours in a shared .sui (`@include
+  "academy_settings.sui"`). The builder didn't follow includes: 18,656 ETS2 / 6,979 ATS paint jobs
+  had price 0 in parts_<game>.json.gz (dealer trucks with them were priced too low). `read_def`
+  now inlines includes for both tables; nothing else in the tables changed (checked by diff).
+- **overrides[]**: a part brings other parts (engine -> its badge "badge_460"/"cummins"; cab
+  fenders -> chassis fenders; mirror -> int_display ...). Every truck in 5 saves carries its parts'
+  overrides (0 exceptions), so a swap switches them in the same slot. Map key "overrides".
+- **DLC, exact**: the builder looks each part file up in the game folder's dlc_*.scs (HashFS path
+  hash; a file the base archives also hold = base game) and names the DLC by its manifest `id`
+  (<src>/dlc_x.manifest.sii -> "eut2_metallics") = the save's info.sii dependencies name. ETS2 40,236
+  parts from 94 DLCs, ATS 12,526 from 45. Check: every DLC part on every truck/trailer in 5 saves
+  is from a DLC that save lists (0 misses). `fleet.part_dlc(game, path)`, `fleet.save_dlcs(save)`;
+  part_choices leaves out DLCs the save lacks.
+- Map also holds "names" (English, from locale.scs, for engine/gearbox/cabin/chassis/lights/
+  interior/paint/body/wheel parts: "Sunlight Silver", "315/70 Trailmaster"), "paint" (a paint job's
+  default mask/flake/flip/base colours) and "reward" (academy_reward parts - not offered).
+  Sizes: compat_ets2 1.1 MB, compat_ats 420 KB. Full rebuild ~80 s, --compat-only ~35 s.
+- **Swap parts tab** (between Copy from save and Sell): 1) trucks (the grouped multi-select list,
+  hover card, "Highlight all in ticked garages / all / clear"); 2) "Part to change" (Engine,
+  Gearbox, Headlights, Interior, Paint job, front/rear tyres, rims, wheels, hubs, nuts, hub covers)
+  and the list of parts that fit: Part ("(fitted now)"), Price, Fits "N of M", DLC (only when it's
+  another DLC than the truck's own); 3) preview + "Swap the part on these trucks".
+- fleet: `SWAP_SLOTS`, `part_slot`, `part_name`, `part_price`, `truck_slots`, `swap_options(save,
+  trucks, slot)`, `plan_swap(save, trucks, slot, new)` -> SwapOrder (trucks [(t, cost)], changes
+  {t: {unit: path}}, skipped [(t, reason)]), `apply_swap(save, order, charge)`. Verdicts are worked
+  out once per identical truck (truck_config): 1,185 trucks plan in 0.15 s.
+- Only "clean" swaps (part_choices strict: nothing else has to change). Skipped reasons: already
+  has it / a different truck model / needs DLC x / doesn't fit: ... / its badge part has no place /
+  would leave the old badge behind.
+- Apply: data_path + refund (= the part's price) on the same unit; wheels: every axle's unit; paint:
+  the new paint's colours written in the game's style ("(&3b1f1f15, 1, 0)").
+- **Money (checked in-game by the user, ETS2)**: the truck shop pays back 60% of the old part's
+  price (economy_data truck_refund, SELL_REFUND - same as selling) and charges the new part's full
+  price. D17A780 EUR 25,560 -> D13S420A EUR 11,700: "Refunds -15,336, Total to pay -3,636";
+  AT2812G 10,000 -> AT2812G R 16,000: "Refunds -6,000, Total 10,000" (save with no mods). The app
+  gives exactly -3,636 and 10,000 for the same swaps (engine badges cost 0). Old price = the part's
+  refund, or the price list when 0. First version paid back 100% (wrong). ATS assumed the same.
+  Tyres the same (Trailmaster 1,430 -> Elemental 1,625: "Refunds -858, Total 767" - the user
+  changed only the MIDLIFT tyre of an FH 2024 "8x4/4 midlift" (chassis/8x4.sii); app on a 4x2: 767).
+  **Paint jobs: no refund** - a 4,600 paint swapped for another 4,600 cost 4,600 (`swap_refund`).
+  Wheels: one set of wheel units (tire, disc, hub, nuts) per axle, told apart by `offset` = wheel
+  index (8x4/4 midlift: front offset 0 = steer axle, 2 = midlift; rear 0 and 2). The game prices
+  each axle's tyre on its own (midlift alone = 767), so the app's "Front tyres" (both front axles)
+  = 2 x 767 = 1,534 - the same as doing both in the game.
+- **Per-axle wheel swaps** (user asked, 2026-12-06): "Axles:" box next to "Part to change" (greyed
+  for non-wheel parts): All axles / Front axle 1 / Front axle 2 (lift) / Rear axle 1 / ... Axle n =
+  offset // 2 + 1 per front/rear side. "(lift)" from the chassis' liftable_axle[] (map key "lift",
+  front axles first then rear, matched to the wheel units by offset; "(lift on some)" when only
+  some picked trucks lift it). fleet: `is_wheel_slot`, `truck_slots(save, t, axle)`, `wheel_axles`,
+  `axle_names`, `axle_label`; plan_swap / swap_options / _swap_verdict take axle (offset string).
+  Copy check: 1,185 FH 8x4/4 midlift, front axle 2 only -> Elemental = EUR 908,895 = 1,185 x 767
+  (the user's in-game midlift figure); axle 1 kept its Trailmaster; save reloads.
+  The dealer configurator (a truck not bought yet) charges the plain price difference - not
+  relevant, the app only changes owned trucks. There a cabin change can reset "connected parts"
+  (Aero Sleeper -> Sleeper, same price, showed -150).
+- Copy checks (ETS2 autosave copy, 1,185 trucks, Charge): engine + paint + front tyres + rear nuts
+  swapped on all, bank moved by exactly each total, 0 rule problems, written save reloads (badge_700
+  with the D17A700). Test: `test_parts_map`, `test_swap` (ATS small save: a dealer offer's DD13 ->
+  X15 swaps the Detroit badge for the Cummins one and back).
+- Speed fix found on the way: `SaveGame.garage(name)` built every garage to return one; the hired
+  drivers list calls it ~460 times per refresh -> 7.3 s per click in the 1,185-truck save, now 0.5 s.
+- Later: (trailer body swaps: built, see below), bigger truck swaps (cabin/chassis with swap_breaks listing what else
+  must change), CLI. (Trailer part swaps: built, see below. Mod clashes and the sortable Buy lists:
+  done - user confirmed 2026-12-06.)
+
+## Trailer swaps on the Swap parts tab (built 2026-12-06)
+- "1. Change: (o) Trucks ( ) Trailers" on the Swap parts tab (like Sell). Trailer list = the set's
+  first unit (the player's trailers[] only holds those); a group row = every trailer in it.
+- Slots (`fleet.TRAILER_SWAP_SLOTS`, `swap_slots(kind)`): Paint job, Tyres / Rims / Wheels / Hubs /
+  Wheel nuts / Hub covers (r_ parts under def/vehicle/trailer_wheel), and "Steering axle ..." (f_
+  parts: a self-steering axle, e.g. the last axle of ATS scs.box ch_53_4s). Body: see "Trailer body
+  swaps" below. Chassis not offered.
+- A double / triple: every coupled unit (incl. the dolly) has its own paint job, chassis, body and
+  wheel units, and the map's rules are per unit. `vehicle_units(save, v)` = [truck] or the chain;
+  `truck_slots` gathers over it, `_unit_slots` = one unit. `_swap_verdict` -> {unit index:
+  {old: new}}: a unit that already has it / has no such part / is another model is passed over;
+  any other reason (rule, DLC) stops the whole set (never half-changed). Cache key `_swap_key`.
+- Axles - CHECKED IN GAME (user, ETS2 HCT: semitrailer + dolly + semitrailer, a different tyre on
+  each of axles 1-4): offset 0 = the FRONT axle of each trailer, counting back - same as trucks.
+  liftable_axle[] is front to back too (ETS2: 126 tri-axle chassis say true,false,false = front
+  lift, as real European trailers). Map key "lift" now covers trailer chassis.
+- Steering axles: the save keeps their wheels as f_ parts with their own offsets; the map's new
+  "steer" key (steerable_axle[] of trailer chassis) puts them in place (`_axle_order`): ATS scs.box
+  ch_53_4s = [F,F,F,T] -> its f_ wheels are Axle 4. Trailer labels = position over ALL axles
+  ("Axle 4 (lift)"; "Axle 2/3" when the picked trailers differ). Slot names "Steering axle ...".
+- "Which trailer:" box (user asked 2026-12-06: Axle 1 hit the front axle of trailer 1, the dolly
+  AND trailer 2): Whole set / Trailer 1 / Dolly / Trailer 2 (`unit_names`: a unit with a
+  chassis/dolly* part = Dolly; 'Unit n' where the picked sets differ). `which` = index in the chain,
+  passed to truck_slots / axle_names / wheel_axles / swap_options / plan_swap (SwapOrder.which);
+  sets too short: "has no unit n". Works for paint too (one trailer of a double).
+- Money: same rule as trucks - CHECKED IN GAME (user, ETS2 HCT): tyre 385/65 Michelin X Multi HL
+  Z (2020) 2,320 -> 385/55 Michelin X Multi T 2,370: "Refunds -1,392, Total 978" (60% of 2,320);
+  paint: no refund, full price.
+- Copy checks: ATS fleet save (145 trailers, B-doubles, triples, 5-unit road trains): Bravery Red
+  on 29 Lode King/scs.box sets ($221,000; 116 other models skipped), Vortex on axle 2 of 104
+  ($301,950; 183 axle units), 0 rule problems, reloads. ETS2 autosave copy (3,558 scs.box, 1,186
+  triples): 10th Anniversary on all = 3 units per triple, axle-2 tyres skip the 1-axle trailers.
+  Test: `test_trailer_swap`. 413 checks pass.
+
+## Trailer sets: allowed countries / states (built 2026-12-06)
+- User: doubles / triples / HCT only work fully in some regions - they drive fine anywhere, but in a
+  garage outside them the game refuses any change ("Currently selected Chain Type HCT cannot be
+  purchased in the current garage. Trailer must be located in Finland, Sweden.").
+- Where it lives: the trailer definition's `country_validity[]` (game: def/vehicle/trailer_defs/*.sii;
+  the SAVE copies it into each trailer's trailer_definition unit - an HCT: finland, sweden). Empty =
+  anywhere (all single trailers seen). ETS2: 1,010 lines (Finland 185, Sweden 175, Germany 115,
+  ...); ATS: states (Utah, Nevada, Montana, Idaho 140 each, ...). trailer_chain_types/*.sii hold
+  only names and icons.
+- Garage -> country: def/city/*.sui `country:`; map key "city_country" (ETS2 399 cities, ATS 297).
+- fleet: `trailer_countries`, `garage_country`, `region_problem(save, trailers, garage, source)`;
+  `plan_trailers(..., outside_region=False)` leaves such garages out (Order.region_skipped), or with
+  outside_region places them anyway (Order.region_outside). Used for Buy trailers, Used trailers
+  and Copy from save (one shared switch "Also put trailer sets in garages outside the countries
+  the game allows them in", asks first with a warning). The preview lists both. CLI asks.
+  A city the map doesn't know (mod map) isn't judged.
+- Swap parts (trailers): the preview says how many sets are parked outside their countries - the
+  game itself wouldn't let you change them there; the app can (user: they keep working).
+- Copy check (ETS2 autosave copy, 237 owned garages): HCT -> 27 Nordic garages, 210 left out; with
+  the switch 237. That older copy already has 1,050 HCT sets outside Finland/Sweden.
+  Test: `test_trailer_region` (ATS double limited to idaho, montana, nevada, oregon, ...); the older
+  trailer copy tests pass outside_region=True. 419 checks pass.
+
+## Trailer body swaps (built 2026-12-06)
+- "Body" in the Swap parts tab's trailer slots (after Paint job). "Which trailer" is locked to Whole
+  set: one trailer definition per set.
+- The game's trailer configurator data (def/vehicle/trailer_owned/<model>/configurations):
+  `<config>.sii` = trailer_configuration (chain_type, chassis[] per unit, e.g. HCT hct_4_2s_4:
+  ch_4_hook + dolly_conv_sp + ch_4); `<config>/<set>.sii` = trailer_body_set (name, body[] per unit,
+  "" = a dolly, and trailer_definition: trailer_def.scs.box.hct_4_2s_4.reefer_s). The def files
+  (def/vehicle/trailer_defs) hold gross weight, chassis/body mass, length, axles, volume, body_type,
+  chain_type, country_validity[], mass_ratio[] - the save copies them into a `trailer_def` unit with
+  source_name (whole numbers plain, others &hex floats - `_save_num`).
+- Map keys (build_price_table --compat-only): "trailer_configs" {model: {config: {name, chain,
+  chassis, sets: {set: {name, def, body}}}}}, "trailer_defs" {def id: fields}, "bodies" {trailer
+  body / chassis path: {defaults, require}}; trailer extras (accessory/*) now have English names.
+  ETS2 208 configurations / 508 body sets / 514 defs; ATS 288 / 562 / 562. Check: every set in the
+  ETS2 autosave copy (3,558) and 144 of 145 in the ATS fleet save match chassis, bodies and the
+  saved definition field for field (1 ATS set has an old def name, scs.flatbed.double.flatbed - its
+  layout is still found by chassis).
+- trailer_def units are SHARED (all 1,186 HCTs of the copy -> one unit): a swap points the set's
+  head unit at a unit with the new definition (an identical one if the save has it, else new).
+- **The PLAYER OWNS them: `player.trailer_defs[]`** - a trailer's trailer_definition is only a
+  link. First in-game try (user, 2026-12-06, one HCT -> curtainsider) was refused: game.log.txt
+  "<ERROR> [unit] There are multiple unit trees in the file ... game.sii" / "Unable to create
+  economy unit!" - the new trailer_def wasn't in player.trailer_defs. Fix: `own_trailer_def`
+  (also used by Copy from save's `_shared_unit`, which had the same gap); a definition no trailer
+  uses any more is taken out of the list and the file. `validate` now reports trailer_def units
+  not in player.trailer_defs. The game writes them as a block after the trailer_utilization_logs;
+  units the app adds at the file's end load fine (loans, events, clones) - position isn't the issue.
+  Repair of a save already written this way: add its new trailer_def to player.trailer_defs.
+- CHECKED IN GAME after that fix (user, 2026-12-06): restored the backup, redid the swap, the save
+  loads and the game's trailer configurator shows the set fine.
+- Preview NOTE (user asked): extras taken off are left empty - the app doesn't pick new ones; the
+  game's configurator can add e.g. a toolbox / fire extinguisher where the cooling unit was.
+- Extras (`_body_verdict`): a part that stops fitting the new body (reefer cooling unit f_body
+  tk_a_500 needs a reefer body; markers are per body; B-double cables bd_*) -> the new body's
+  default in that slot; else, for a slot that must stay filled (model require[], body require[],
+  or a slot the chassis fills by default: cables, bumper), the cheapest that fits; else taken off.
+  A slot the new body requires (reefer: f_body) gets its default (tk_a_360). A part that already
+  broke the rules before is left alone (mods). A non-extra part that stops fitting -> set skipped.
+- Skips: another model / no such body for that chassis / already has it / needs DLC x / cargo
+  loaded / a mod trailer the map doesn't know.
+- Money - CHECKED IN GAME (user, ETS2, HCT XKL 758 reefer side door -> curtainsider, the cart):
+  "Price 10,880, Refunds -119,484, Total -108,604" = the app exactly: 2 curtain bodies 5,000 + 2
+  Standard markers 440; 60% back on 2 x reefers 62,000, 2 x TK A-500 36,000, 2 x US style double
+  markers 1,520 and the 'long' rear banner 100.
+- Stricter rule for body changes (`_body_misfit`, found with that check): an extra whose
+  suitable_for[] names bodies must name the NEW body - the banner r_banner/long.sii lists ch_4 and
+  the box bodies; with the plain any-match it would stay on the ch_4 back trailer, the game took it
+  off (no curtain banner added). The wind deflector (chassis only) stays, as in the game.
+- fleet: BODY_SLOT, trailer_model, trailer_model_name, trailer_config, body_set_name, body_options,
+  plan_body_swap (SwapOrder.region_out = sets then outside the new def's countries), body_extras,
+  apply_swap -> _apply_body. gui: fill_body_list (Price = the bodies of one set, a range when the
+  picked layouts differ), describe_body, swap_new_name.
+- Copy checks: ETS2 3,558 sets reefer -> curtainsider (cooling unit off x 4,744, markers -> Standard,
+  B-double cables -> bd_curtain) and back to reefer (TK A-360 added), 0 rule problems, reloads; ATS
+  28 bottom dumpers vertical -> horizontal and back. Test: `test_trailer_body`. 431 checks pass.
+
+## Cabin and chassis swaps for trucks (started 2026-12-07 - research)
+- Defs: def/vehicle/truck/<model>/cabin/*.sii (accessory_cabin_data) and chassis/*.sii (accessory_chassis_data).
+  - A cabin has suitable_for[] = the chassis it fits, and defaults[] = parts it comes with (door handles, mirrors, paint, interior, front fenders/intakes/logo...).
+  - A chassis has defaults[] (its default cabin, paint, bumpers, fenders, mudflaps, side skirts, cables), tank_size, kerb_weight[] and powered_axle[] per axle.
+  - Interiors and paint jobs have suitable_for[] = cabins (FH 2012: 140 of 352 paints fit the 8x4 cabin), so a cabin change can force a new interior / paint.
+- Cabin and chassis limit each other: ATS VNL 6x4_l and W900 8x6_long only take the cabin they have now (part_choices strict=False = 1 cabin), so a cabin change can need a chassis change too.
+- A chassis change can change the axle count (W900 8x6 -> 6x4 drops the rear axle at wheel offset 4) -> wheel units per axle must be added/removed, and wheels_wear[] / wheels_wear_unfixable[] are per wheel (VNL fleet trucks have them empty, W900 has 4).
+  - It also breaks chassis-bound extras (W900 8x6 -> 6x4_100y: the triple fender, the long tank, the cables).
+- Hooked addons (vehicle_addon_accessory with slot_name/slot_hookup not 0: W900 cab flares, horns, top flares) hang on the cabin model's slots - a cabin change may leave them with no slot.
+- Waiting on in-game before/after saves from the user (as for body swaps) before building.

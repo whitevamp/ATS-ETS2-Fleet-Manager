@@ -1,0 +1,420 @@
+# ATS / ETS2 Fleet Manager
+
+A fleet manager and save editor for **American Truck Simulator** and **Euro Truck Simulator 2**.
+
+> **Status: BETA.** Back up your saves, and please [report any bugs you find](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues).
+
+---
+
+## A few words first
+
+Yes, I know how to program in Python. I just didn't want to spend a huge amount of time
+writing this app myself (call me lazy if you like). So I had an AI, Claude by Anthropic,
+write the code for me.
+
+That does **not** mean I described what I wanted and shipped whatever came out. I tested
+every step of the app as it was built. When I found an error or something that didn't
+behave the way the game does, I got it fixed before moving on. Many features were built by
+comparing my in-game results with what the app does: the prices in the shops, what the
+game writes to the save, and how drivers, trailers and parts behave. The app was adjusted
+until it matched.
+
+So far I have put about **50 hours of testing** into it, on **more than 30 save files across
+ATS and ETS2**. In that time I found no remaining errors and **no save-game corruption**.
+If you want to use it, go ahead and enjoy it. If not, no hard feelings; there are other
+tools out there.
+
+### Why this exists
+
+It started small. I wanted a simple way to change a few things in my ATS/ETS2 save files
+for testing, and I didn't feel like editing them by hand. Over time it grew into a full
+**ATS/ETS2 fleet manager**. You can buy, copy, sell and customise trucks and trailers, run
+your drivers, manage your mods, and more.
+
+### About the "cheat" parts
+
+Some features can be used as cheats, but **none of them are forced on you**. Take buying
+trucks as an example. There is a money switch at the top of the window:
+
+- **Charge my bank account**: you pay what the game would charge (and you can take bank
+  loans if you are short), or
+- **Free**: you make the conscious choice to get it for nothing.
+
+The choice is entirely yours, the player, not the app's. Things bought in Free mode are
+remembered, so selling them later doesn't turn into free money (see *Sell* below).
+
+### It's a beta
+
+There may be bugs I didn't catch, especially with mods, map DLCs I don't own, or setups
+that differ from mine. **Please [report any bugs you find](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues)**, ideally with:
+
+- the game, and whether it is ATS or ETS2
+- what you clicked
+- what you expected, and what happened instead
+
+The app makes a backup before every write, so you can always go back (see *Safety*).
+
+With that out of the way, here is what this app can do for your ATS/ETS2 playthrough, and
+how to set it up and use it.
+
+---
+
+## Contents
+
+- [Setup](#setup)
+- [Safety: backups and the game being closed](#safety-backups-and-the-game-being-closed)
+- [What the app can do](#what-the-app-can-do)
+- [Updating the game data after a game or DLC update](#updating-the-game-data-after-a-game-or-dlc-update)
+- [Files the app creates](#files-the-app-creates)
+- [Running the tests](#running-the-tests)
+- [Reporting bugs](#reporting-bugs)
+- [Credits](#credits)
+
+---
+
+## Setup
+
+### Requirements
+
+- **Windows**, with ATS and/or ETS2 installed through Steam.
+- **Python 3**, with tkinter (the standard Windows installer from python.org includes it).
+  The app is developed on Python 3.14.
+- **Nothing else needs installing.** The app only uses Python's standard library.
+  - Optional: if **Pillow** is installed, the Mods tab shows mod icons. Without it, the
+    Mods tab still works, just without pictures.
+
+### Get the app
+
+Either:
+
+- On the [GitHub page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager), click **Code → Download ZIP** and unzip it anywhere you
+  like, or
+- clone it with git:
+
+```powershell
+git clone https://github.com/whitevamp/ATS-ETS2-Fleet-Manager.git
+```
+
+### Start it
+
+1. Open the `ATS-ETS2-Fleet-Manager` folder.
+2. Close the game. You may read a save while the game runs, but you can only write with
+   the game closed.
+3. Double-click **`FleetManager.bat`**.
+
+Or, from a terminal in the app folder:
+
+```powershell
+python -m fleet_manager
+```
+
+Other ways to start it:
+
+| Command | What it does |
+|---|---|
+| `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
+| `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
+| `python -m fleet_manager --text` | A simpler text menu in the terminal. It has fewer features than the window. |
+
+### First run
+
+1. Pick the **game** (ATS or ETS2), then your **profile**, then a **save**.
+   - Profiles are found in your Documents folder and in Steam Cloud (userdata).
+   - You can also open any save folder by hand.
+2. Encrypted saves are decoded automatically. The tool for this, `tools\ets2-decrypt.exe`,
+   comes with the app. You don't need to change the game's `g_save_format` setting.
+3. Make your changes. The preview on each tab shows exactly what will happen, and what it
+   will cost, before anything is changed.
+4. Click **Write save**. A backup is made first, then the save is written.
+5. Start the game and load that save.
+
+---
+
+## Safety: backups and the game being closed
+
+- **Automatic backup before every write.** Backups are stored next to the app in
+  `backups\<game>\<profile>\<save slot>\<date-time>\`. Use **Restore a backup...** to put
+  one back.
+- **Mod list changes have their own backups.** The profile's `profile.sii` is backed up to
+  `backups\<game>\<profile>\_profile\<date-time>\` before the mod list is saved. Use
+  **Restore a mod-list backup...** on the Mods tab to put one back.
+- **Writes are refused while the game is running.** The game would overwrite your changes
+  anyway, or get confused by them.
+- **The save is checked before it is written.** Broken links between units, drivers in two
+  places, and trailer data the game wouldn't own are caught before anything is written.
+- **Nothing changes until you click Write save.** If you quit or open another save with
+  changes not yet written, the app asks first.
+- **Written saves are plain text.** The game reads plain-text saves without any problem.
+- **The app works offline.** Its only network use is the optional *Check mod names on the
+  Steam Workshop* box on the Mods tab. That box is off by default. When it is on, it sends
+  only the Workshop item numbers, with no login and no account details.
+
+---
+
+## What the app can do
+
+Most lists in the app can be sorted by clicking a column heading. Click the same heading
+again to reverse the order. Hovering over a truck or trailer shows a card like the game's
+own, with engine, gearbox, axles, size, weights, km and part wear.
+
+### Main window
+
+- Pick the game, profile and save, or open a save folder by hand.
+- **Money switch: Free / Charge my bank account.**
+  - In Charge mode, the preview shows the cost, your bank balance now, and your balance
+    after.
+  - An order you can't pay for is refused.
+  - Tick **Take bank loans** to cover a shortfall with the game's own loan offers, up to
+    the game's loan limit.
+- **Write save**, **Restore a backup...**, and **Open another save**.
+
+### Garage list (left side)
+
+- All garages, with **real city names** (Athens, Cologne, Munich and so on, as the English
+  game shows them). Where two cities share a name, the state or country is added
+  ("Aberdeen, SD" / "Aberdeen, WA").
+- Show owned / not owned / all garages, and a **Find** box. Searching ignores accents, so
+  "lodz" finds Łódź.
+- Columns: free truck slots, trucks / slots, trailers parked, drivers, women, men. All
+  are sortable.
+- Your **HQ** and the garage your own truck is in are pinned to the top.
+- Quick tick buttons:
+  - Tick owned
+  - Tick shown
+  - Clear
+  - **Tick owned with free truck slots**
+  - **Tick owned with free driver slots**
+
+### Buy trucks
+
+- Buy copies of any truck you own, with its exact parts and paint.
+- Identical trucks are **grouped** ("Volvo FH ×12"); you can switch grouping off.
+- Your own truck and the last-driven truck are pinned at the top.
+- How many:
+  - **This many in total** (spread over the ticked garages),
+  - **This many per garage**, or
+  - **Fill every free slot**.
+- **Buys or upgrades garages** when a ticked garage you don't own, or a small one, is
+  needed. It charges the game's garage prices in Charge mode.
+- **Also hire drivers for these trucks.** Choose Anyone / Women only / Men only, a minimum
+  driver's rating, minimum skills, and most experienced or highest rated first.
+- Prices come from the game's own part prices, so they match the dealer.
+
+### Used trucks
+
+- The game's own **used truck market** from your save, with price, km, part wear,
+  maintenance cost, engine, gearbox, fuel tank, steering side and when the offer ends.
+- Buy one **as it is**: the used price, keeping its km and wear. The offer is removed from
+  the market, as when you buy it in the game.
+- Or buy it **as new**: the new price, 0 km and no wear. The offer stays.
+- The same count choices and driver hiring as Buy trucks.
+
+### Buy trailers
+
+- Buy copies of trailers you own, including doubles, B-doubles and HCT sets.
+- Pick several trailers to buy them as a **set**. Each ticked garage gets the whole set.
+- **One of each kind I own** highlights one trailer per configuration with one click.
+- Identical trailers are grouped.
+- Trailer hover card: the game's name for it (for example "A-SNZ-20 Wooden-Aluminum Lowboy
+  Triple"), body, chassis, axles, length, weights, coupled units, km and wear.
+- **Region lock**: trailers that can only be used in some countries or states are flagged.
+  You can override the lock, and the app shows a clear warning when you do.
+
+### Used trailers
+
+- The game has no used trailer market, so the app makes its own offers in **km bands**,
+  with matching wear and lower prices.
+
+### Copy from save
+
+- Copy trucks or trailers from **any other profile or save of the same game** into this
+  one, for example from an old career into a new one.
+- The donor save is only read, never changed.
+- **Mod check**:
+  - The app finds parts that come from mods this profile doesn't have switched on.
+  - It finds which installed mod holds each of those parts.
+  - It offers to **switch those mods on** for this profile, or to copy without them, or to
+    cancel.
+  - DLC can't be switched on by the app. It warns you instead.
+- Garage buying and driver hiring work as on the buy tabs.
+
+### Swap parts (customise trucks and trailers in bulk)
+
+Change parts on many vehicles at once.
+
+- **Trucks**: engine, gearbox, headlights, interior, paint job, and wheel parts per axle
+  (tyres, rims, hubs and so on).
+- **Trailers**:
+  - **paint job**
+  - **body**: for example, turn reefers into curtainsiders, with matching trailer data
+  - tyres and other wheel parts, per axle
+  - steering axles
+- The **Which trailer** box picks which unit of a double, B-double or HCT set to change.
+- **Only parts the game allows.** The list uses the game's own rules for which parts fit
+  which truck or trailer.
+- **Only DLC your save owns.** Parts from DLC the save doesn't have aren't offered.
+- **Prices match the game's shops**, checked in game. You pay the new part's price minus
+  the refund for the old one.
+  - Paint on a trailer set is charged per unit, as in the game: a double costs 2× and an
+    HCT 3×.
+  - A body swap is priced as the game's trailer shop prices it, extras included. It was
+    checked to the euro against an in-game HCT reefer → curtainsider change.
+- **Body swaps and extras**:
+  - Extras that don't fit the new body are swapped for the new body's own part, or
+    removed. Examples are a reefer's cooling unit, or a banner that only fits the old body.
+  - The preview lists everything that changes.
+  - **The app doesn't pick new extras for you.** Where something was removed, use the
+    game's trailer configurator to add something in its place, such as a toolbox or a fire
+    extinguisher where the cooling unit was.
+- The part list can be sorted by name, price, fit or DLC.
+
+### Sell
+
+- **Bulk sell** trucks or trailers. Highlight them by hand, or highlight everything in the
+  ticked garages.
+- A clear red warning dialog appears before selling. Cancel is the default button.
+- Sale value is 60% of the vehicle's value, as the game's `truck_refund` works out.
+- Your own truck and trailer, and the one you are driving, are never sold.
+- **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
+  can't be turned into money. Anything bought in Charge mode sells for 60% of what you
+  actually paid.
+- Drivers of sold trucks stay hired, idle in their garage.
+
+### Drivers
+
+- **Pair idle drivers with driverless trucks**, in the same garage first, then across the
+  ticked garages.
+- **Hire drivers** for every empty truck, from the game's driver pool **and the
+  recruitment agencies' current offers**. The fee is the game's own 1,500 hire cost.
+- Filters:
+  - Anyone / **Women only** / **Men only**
+  - **Driver's rating** at least X (the same 0.8–5.0 rating the game shows)
+  - **Skills** at least X: ADR, long distance, valuable cargo, fragile, just-in-time,
+    eco-driving
+  - Most experienced first, or highest rated first
+- **Your drivers** list:
+  - Columns: name, garage, truck, rating, every skill, XP and training.
+  - All columns are sortable.
+  - Driver names and gender come from the game's own driver list.
+- Actions on idle drivers:
+  - **Dismiss**
+  - **Relocate to** another owned garage with free seats
+  - Set **skill training**
+- Set the **training priority for every driver hired from now on**. This is the game's own
+  setting.
+
+### Unlocks
+
+- **Unlock all truck dealers.**
+- **Visit all cities**, so every city on the map counts as discovered.
+- **Unlock all recruitment agencies**, including the recruitment screens a new profile
+  starts with locked.
+- **Open the bank** on a new profile, so loans become available.
+- Each section shows its state, for example "Already unlocked" in green, or "120 of 388".
+
+### Mods (the profile's mod manager)
+
+- See the mods this profile has switched on, **in the game's load order**, and every
+  installed mod that is off. Workshop and local mods are both shown.
+- Each mod shows:
+  - icon (if Pillow is installed), name, category and version
+  - which build the game will load
+  - Workshop or Local
+  - **install date**
+  - description
+- **Switch on / off**, **Up / Down / To the top / To the bottom**.
+- **Separators** (for example "Mod Marker" mods) are treated as section headers. They can
+  move together with their section.
+- **Copy the mod list from another profile**: replace this profile's list, or add only the
+  missing mods.
+- **Suggest an order**: a common community load order (UI, graphics, sounds, physics,
+  traffic, parts, paint, trucks, trailers, cargo, maps), worked out from each mod's
+  category and files. This is only a suggestion; nothing is saved until you click
+  **Save mod list**, and **Discard changes** undoes it.
+- **Clashes**: shows mods that replace the same game files, which copy wins, and how to
+  reorder if you want the other one.
+- **Newest installed first** sorting for the mods that are off.
+- Optional: **Check mod names on the Steam Workshop**, to show the same names the game
+  shows. This is off by default.
+- **Save mod list**, with an automatic backup, and **Restore a mod-list backup...**.
+
+---
+
+## Updating the game data after a game or DLC update
+
+The app ships with tables built from the games' own files: part prices, part names, which
+parts fit what, trailer bodies, cities, recruitment agencies and driver names. These are in
+`fleet_manager\data\`. After a big game update or a new DLC, they can be rebuilt:
+
+1. Extract the game's `def` files (base game and DLC archives) to `C:\ets2_src` (ETS2) or
+   `C:\ats_src` (ATS), for example with SCS's own extractor.
+2. Run:
+
+```powershell
+python tools\build_price_table.py
+```
+
+Until you do this, parts from a brand-new DLC are treated like mod parts. They count as 0
+in prices, and the preview warns you about them.
+
+---
+
+## Files the app creates
+
+All of these are stored next to the app:
+
+| File / folder | What it is |
+|---|---|
+| `backups\` | Save and mod-list backups made before every write. |
+| `purchases.sqlite` | The purchase record (what was added in Free or Charge mode), so selling works fairly. |
+| `settings.json` | App settings, such as remembered choices on the tabs. |
+| `steam_names.json` | Mod names from the Steam Workshop. Only made if you tick that box. |
+| `cache\` | Cached mod file lists, which make the clash check fast. Safe to delete. |
+
+---
+
+## Running the tests
+
+```powershell
+python tests\test_core.py
+```
+
+The tests work on **copies** of test saves, in a temporary folder. They never touch your
+real profiles.
+
+The test saves are **not included in the repo**: they are copies of my own saves. The tests
+expect them in `test_saves\` and in a `scripting_folder` next to the app folder, so they
+only run on my PC for now. The app itself doesn't need them.
+
+---
+
+## Reporting bugs
+
+Open an issue on the [Issues page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues). Please include:
+
+- the game (ATS / ETS2) and game version
+- which tab and buttons you used
+- what you expected, and what happened instead
+- if the game refused to load the save, the last lines of `game.log.txt` from your
+  Documents\<game> folder
+
+The backup made before the write lets you get your save back while the bug gets fixed.
+
+---
+
+## Credits
+
+- **[ets2-decrypt](https://github.com/avoinescu/ets2-decrypt)** by the ets2-decrypt
+  contributors. The app uses it to decrypt and decode encrypted and binary save files.
+  - It ships with this app as `tools\ets2-decrypt.exe`.
+  - It is MIT-licensed. Its licence text is included as `tools\ets2-decrypt-LICENSE.txt`.
+  - Its binary-save decoder is a Go port of
+    **[DecryptTruck](https://github.com/CoffeSiberian/DecryptTruck)** by Fernando Garrido
+    (SiberianCoffe), also MIT-licensed.
+- **CityHash** (Google): the hash the games' archives use to find files. The app has its
+  own pure-Python version of CityHash 1.0.3 in `fleet_manager\hashfs.py`.
+- **SCS Software**, for American Truck Simulator and Euro Truck Simulator 2. All game
+  data the app uses (prices, parts, names, cities) is read from your own copy of the game.
+  This app is a fan project. It is not made, supported or endorsed by SCS Software.
+- **Claude** (Anthropic) wrote the code. I did the testing, checked the results in game,
+  and directed the work.

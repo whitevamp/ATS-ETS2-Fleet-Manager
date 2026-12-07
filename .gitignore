@@ -1,0 +1,28 @@
+# --- Personal data made by the app on your PC: never upload ---
+# Save and mod-list backups (copies of your real profiles and saves)
+backups/
+# Purchase record (what you added in Free / Charge mode)
+purchases.sqlite
+*.sqlite-journal
+# App settings and Steam Workshop names, made fresh on each PC
+settings.json
+steam_names.json
+# Cached mod file lists (rebuilt automatically)
+cache/
+# Crash / error log
+error.txt
+
+# --- Test saves: copies of your own saves ---
+# Remove this line if you decide to share them
+test_saves/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.claude/
