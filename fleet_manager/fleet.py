@@ -483,6 +483,7 @@ class UsedOffer:
     days_left: float    # until the offer expires (game days)
     sell: int = 0       # what the game pays for it once bought (sell_value; the dealer's price is random)
     stars: int = 5      # the game's condition stars (condition_stars)
+    restore: int = 0    # Total Restore price (restore_price; trucks not checked in game)
 
 
 def _hexf(v):
@@ -515,7 +516,8 @@ def used_offers(save):
         out.append(UsedOffer(name, tname, truck_name(save, tname), int(o.get("price", "0")),
                              save.price(tname), int(v.get("odometer", "0")), wear,
                              (int(o.get("expiration_game_time", "0")) - now) / 1440,
-                             sell_value(save, tname), condition_stars(save, tname)))
+                             sell_value(save, tname), condition_stars(save, tname),
+                             restore_price(save, tname)))
     return out
 
 
@@ -584,6 +586,12 @@ def _wear_of(u, key):
 #   Actros StreamSpace 82,424 km -> 106,110 (rule 106,090); DAF XF105 54,343 km -> 107,435 (107,419);
 #   DAF NGD XF 29,780 km -> 107,163 (107,142); Volvo FH3 74,238 km -> 94,769 (94,746).
 # Wheel wear doesn't count. Repairable wear (x 1) is measured on trailers only.
+# The old Kenworths are worth a flat 400 more than their parts (ATS testing001, user, 2026-12-08:
+# 12 test trucks "KW 01..12"). Same 400 on the T680 (2014) and W900 with any engine, cut by km like
+# a part (200,000 km -> 336) but not by wear; the T680 2022 and the Mack don't have it. Found in no
+# def file (prices, includes, paints and trailer cables all checked) - the game adds it itself.
+MODEL_EXTRA = {"kenworth.t680": 400, "kenworth.w900": 400}
+
 WEAR_PARTS = {
     "trailer": {"chassis_wear": "/chassis/", "trailer_body_wear": "/body/"},
     "vehicle": {"engine_wear": "/engine/", "transmission_wear": "/transmission/",
@@ -631,7 +639,7 @@ def condition_stars(save, unit):
 
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
     """What the game pays for a vehicle when you sell it (see the notes above): every part but the
-    paint job, less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
+    paint job (+ MODEL_EXTRA), less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
     part (trailers: chassis, body; trucks / cars / buses: engine, gearbox, chassis, cabin).
     km / worn / damage override the vehicle's own state (for pricing a used offer): km for every
     unit, worn = worn-in (unfixable) wear, damage = repairable wear, both 0..1."""
@@ -639,7 +647,7 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
     is_trailer = save.doc[trailer].type == "trailer"
     for unit in _trailer_chain(save, trailer) if is_trailer else [trailer]:
         u = save.doc[unit]
-        base = 0
+        base = 0 if is_trailer else MODEL_EXTRA.get(save._truck_model(u), 0)
         where = WEAR_PARTS["trailer" if is_trailer else "vehicle"]
         frame = dict.fromkeys(where, 0)  # wear field -> price of that part
         for a in u.get_array("accessories"):
@@ -663,7 +671,8 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
 
 
 def restore_price(save, trailer):
-    """The game's Total Restore price (all parts of all coupled units, paint included)."""
+    """The game's Total Restore price (all parts of all coupled units, paint included).
+    Measured on trailers; a truck is priced the same way (one unit) - not checked in game."""
     out = 0.0
     for unit in _trailer_chain(save, trailer):
         for a in save.doc[unit].get_array("accessories"):

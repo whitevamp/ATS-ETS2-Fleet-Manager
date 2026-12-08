@@ -778,7 +778,8 @@ class MainFrame(ttk.Frame):
         dist = "Miles" if self.save.game == "ATS" else "Km"
         cols = (("model", 230, "Truck", "w"), ("price", 95, "Used price", "e"), ("sell", 95, "Sells for", "e"),
                 ("new", 100, "New price", "e"), ("km", 80, dist, "e"), ("wear", 60, "Wear", "e"),
-                ("stars", 80, "Condition", "center"), ("left", 110, "Offer ends in", "e"))
+                ("stars", 80, "Condition", "center"), ("restore", 100, "Total Restore", "e"),
+                ("left", 110, "Offer ends in", "e"))
         tv = ttk.Treeview(box, columns=[c[0] for c in cols], show="headings", height=9, selectmode="browse")
         tv.tag_configure("deal", foreground="#1a7f1a")
         self.used_headings = {c: t for c, _, t, _ in cols}
@@ -825,7 +826,8 @@ class MainFrame(ttk.Frame):
         tv.delete(*tv.get_children())
         key = {"model": lambda o: o.model, "price": lambda o: o.price, "sell": lambda o: o.sell,
                "new": lambda o: o.new_price, "km": lambda o: o.km, "wear": lambda o: o.wear,
-               "stars": lambda o: o.stars, "left": lambda o: o.days_left}[self.used_sort]
+               "stars": lambda o: o.stars, "restore": lambda o: o.restore,
+               "left": lambda o: o.days_left}[self.used_sort]
         offers = sorted(sorted(fleet.used_offers(s), key=lambda o: o.model), key=key, reverse=self.used_desc)
         for c, t in self.used_headings.items():
             arrow = (" ▼" if self.used_desc else " ▲") if c == self.used_sort else ""
@@ -835,7 +837,7 @@ class MainFrame(ttk.Frame):
             left = "ended" if o.days_left <= 0 else f"{o.days_left:.1f} game days"
             tv.insert("", "end", iid=o.offer, values=(o.model, money(s.game, o.price), money(s.game, o.sell),
                                                       money(s.game, o.new_price), d, f"{o.wear:.0%}",
-                                                      fleet.star_text(o.stars), left),
+                                                      fleet.star_text(o.stars), money(s.game, o.restore), left),
                       tags=("deal",) if o.sell > o.price else ())
         if keep and tv.exists(keep[0]):
             tv.selection_set(keep[0])
@@ -848,6 +850,8 @@ class MainFrame(ttk.Frame):
         o = s.doc[offer]
         model = fleet.truck_name(s, o.get("truck"))
         rows = fleet.truck_details(s, o.get("truck"), o.get("lefthand_traffic") == "true")
+        rows.append(("Total Restore", f"{money(s.game, fleet.restore_price(s, o.get('truck')))} "
+                                      "(trailer rule, not checked for trucks)"))
         w = max(len(k) for k, _ in rows) + 2
         return "\n".join([f"{model}   -   {money(s.game, int(o.get('price', '0')))}", ""]
                          + [f"{k + ':':<{w}}{v}" for k, v in rows])
@@ -1220,7 +1224,8 @@ class MainFrame(ttk.Frame):
         box.pack(fill="x")
         dist = "Miles" if self.save.game == "ATS" else "Km"
         cols = (("model", 290, "Trailer", "w"), ("price", 100, "Used price", "e"), ("new", 100, "New price", "e"),
-                ("km", 90, dist, "e"), ("wear", 70, "Wear", "e"), ("owned", 80, "You own", "e"))
+                ("km", 90, dist, "e"), ("wear", 70, "Wear", "e"), ("restore", 100, "Total Restore", "e"),
+                ("owned", 80, "You own", "e"))
         tv = ttk.Treeview(box, columns=[c[0] for c in cols], show="headings", height=9, selectmode="browse")
         self.ut_headings = {c: t for c, _, t, _ in cols}
         self.ut_sort, self.ut_desc = "model", False
@@ -1266,15 +1271,22 @@ class MainFrame(ttk.Frame):
         tv.delete(*tv.get_children())
         offers = fleet.used_trailer_offers(s)
         self.ut_offers = {o.offer: o for o in offers}
+        restore = {}  # one price per kind (the template's parts), not per offer
+        for o in offers:
+            if o.template not in restore:
+                restore[o.template] = fleet.restore_price(s, o.template)
+        self.ut_restore = restore
         key = {"model": lambda o: o.model.lower(), "price": lambda o: o.price, "new": lambda o: o.new_price,
-               "km": lambda o: o.km, "wear": lambda o: o.worn, "owned": lambda o: o.owned}[self.ut_sort]
+               "km": lambda o: o.km, "wear": lambda o: o.worn, "restore": lambda o: restore[o.template],
+               "owned": lambda o: o.owned}[self.ut_sort]
         offers = sorted(sorted(offers, key=lambda o: (o.model.lower(), o.km)), key=key, reverse=self.ut_desc)
         for c, t in self.ut_headings.items():
             tv.heading(c, text=t + ((" ▼" if self.ut_desc else " ▲") if c == self.ut_sort else ""))
         for o in offers:
             d = f"{round(o.km * 0.621371):,}" if s.game == "ATS" else f"{o.km:,}"
             tv.insert("", "end", iid=o.offer, values=(o.model, money(s.game, o.price), money(s.game, o.new_price),
-                                                      d, f"{o.worn:.0%}", f"{o.owned:,}"))
+                                                      d, f"{o.worn:.0%}", money(s.game, restore[o.template]),
+                                                      f"{o.owned:,}"))
         if keep and tv.exists(keep[0]):
             tv.selection_set(keep[0])
         elif tv.get_children():

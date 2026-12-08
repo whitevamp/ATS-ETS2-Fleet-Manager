@@ -938,13 +938,58 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
   | Kenworth W900 Day Cab | 31,761 (19,735) | 100,363 | 106,308 | 105,897 |
 
   Mack and Cascadia fit like the ETS2 trucks (+16..20). The two Kenworths are ~$410 short.
-  OPEN: not found. Every Kenworth part price in the save = the def in dlc_kenworth_*.scs (all 59
+  SOLVED 2026-12-08 (see "Dug further" below). Earlier: every Kenworth part price in the save = the def in dlc_kenworth_*.scs (all 59
   checked; the 7 W900 parts not found are packed in .sui files); wear and km look like the others';
   nothing changed between buying and the sell check. Taking off the ~19 everyone shares, the gap
   is ~400 before the km cut in both = like a part that doesn't wear, worth ~400 more to the game.
   A new Kenworth sold at 0 km matched exactly (T680 76" Sleeper 161,795), so it shows up only with
   km / wear. Per-part least squares on all 8 doesn't fit better (residuals up to 62).
   Idea to check: a used Kenworth with repairable damage 0 vs a new Kenworth driven a little.
+  Dug further (2026-12-08, user wants it solved):
+  - All 162 parts of the 6 used trucks in testing001's autosave: the price in the LIVE archives
+    (dlc_kenworth_t680.scs / dlc_kenworth_w900.scs, read with hashfs) = the app's table. Not a price.
+  - km and integrity_odometer agree; wear fields look like the Mack / Cascadia ones.
+  - The gap doesn't follow any part's wear (dividing it by 2 x wear gives a different "price"
+    for every part on each truck) - it is flat, ~395-400 before the km cut, on both.
+  - Shared by both used Kenworths, not by the trucks that fit: the Cummins ISX12 engine (37,650,
+    same price as the Mack MP8 / Cascadia DD13) and a factory paint with `stock: true` +
+    `base_color_locked` (Cascadia's color3_a is stock too, so stock alone isn't it). The new
+    Kenworth that matched exactly (T680 76" Sleeper) is the t680_2022 with an X12 350 engine.
+  - Test save "Kenworth sell TEST" (testing001 autosave copy, scratchpad make_kw_test.py),
+    every part refund 0 like a dealer truck, plates KW 01..12; app sell values:
+    T680 2014 Day Cab: 01 0 km 113,345 / 02 200k km 95,210 / 03 worn-in 10% 96,925 /
+    04 engine mx13_405 115,105 / 12 200k + 10% 78,790. W900 Day Cab: 05 0 km 118,725 /
+    06 200k 99,729 / 07 10% 102,305 / 08 engine mx13_405 120,485. Mack (control): 09 0 km
+    117,375 / 10 200k 98,595 / 11 10% 100,955. Waiting for the game's figures.
+    Reading them: 01/05 off by ~400 -> a flat Kenworth extra (not km / wear); 04/08 fit while
+    01/05 don't -> the ISX12; 02/06 gap grows or shrinks with km -> part of the km cut; 03/07
+    -> part of the wear deduction.
+  - RESULT (user, 2026-12-08, in game):
+
+    | plate | setup | app before | game |
+    |---|---|---|---|
+    | KW 01 | T680 0 km | 113,345 | 113,745 |
+    | KW 02 | T680 200k km | 95,210 | 95,556 |
+    | KW 03 | T680 worn-in 10% | 96,925 | 97,325 |
+    | KW 04 | T680 engine mx13_405 | 115,105 | 115,505 |
+    | KW 05 | W900 0 km | 118,725 | 119,125 |
+    | KW 06 | W900 200k km | 99,729 | 100,074 |
+    | KW 07 | W900 worn-in 10% | 102,305 | 102,705 |
+    | KW 08 | W900 engine mx13_405 | 120,485 | 120,885 |
+    | KW 09 | Mack 0 km | 117,375 | 117,375 |
+    | KW 10 | Mack 200k km | 98,595 | 98,601 |
+    | KW 11 | Mack worn-in 10% | 100,955 | 100,955 |
+    | KW 12 | T680 200k + 10% | 78,790 | 79,136 |
+
+    => a flat +400 on both old Kenworths, with any engine (not the ISX12), cut by km like a part
+    (400 x 0.84 = 336; +10 left = the km error the Mack shows too) and NOT by wear.
+    Searched and ruled out: paint (live color1 / color9 = 2,800), trailer cables (no price in
+    common_trlr_cables*.sui), interior .sui includes, multi-unit defs. Not in any file: the game adds it.
+  - BUILT: fleet.MODEL_EXTRA {"kenworth.t680": 400, "kenworth.w900": 400}, added to the base in
+    trailer_value (vehicles only). App now = game on KW 01/03/04/05/07/08 to the dollar; 200k km
+    +6..10 under (all brands); the user's two used Kenworths +16 / +22 like the Mack / Cascadia.
+    Test: test_sell (W900 sells for 400 x km factor more). Not checked: Peterbilt 389 / 579 (same
+    era, same engines - may have it too), and whether the dealer's NEW price includes the 400.
 - Game-bought used trucks are saved like the app's copies: km and worn-in wear kept, every part
   refund 0. The garage list shows 0 km for them (user saw it), but the value uses the odometer.
 - Dealer prices are random: 45 offers run 0.74-1.14 x the value without paint, unrelated to km /
@@ -1021,4 +1066,9 @@ RULE (fits all 32 trucks of tests 1+2):
   as in the game.
 - No repair-price column for used trucks / trailers ever existed (user asked): only the used-trailer
   card's "Total Restore" line. Truck Total Restore price not measured in game.
+- Total Restore columns (built 2026-12-08, user asked): Used trucks ("Total Restore" after Condition,
+  UsedOffer.restore = restore_price(offer truck), sortable; also a line on the used-truck card) and
+  Used trailers (one price per kind = restore_price(template), sortable). restore_price works on a
+  truck unchanged (no slave_trailer -> one unit). TRUCKS NOT CHECKED IN GAME: to check, compare one
+  used truck's Total Restore in the game's service screen with the column. Test: test_used.
 

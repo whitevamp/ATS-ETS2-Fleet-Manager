@@ -241,12 +241,22 @@ def test_sell(work):
         paint = sum(fleet._part_price(s, a) for a in s.doc[u].get_array("accessories")
                     if s.doc[a].type == fleet.PAINT_TYPE)
         km = int(s.doc[u].get("odometer", "0") or 0)
-        want = round((s.price(u) - paint) * max(0.0, 1 - km / fleet.TRAILER_KM_LIMIT))
+        extra = fleet.MODEL_EXTRA.get(s._truck_model(s.doc[u]), 0)
+        want = round((s.price(u) - paint + extra) * max(0.0, 1 - km / fleet.TRAILER_KM_LIMIT))
         if fleet.sell_value(s, u) != want:
             check(False, f"sell value of {u}: {fleet.sell_value(s, u)} != {want}")
             break
     else:
         check(True, "truck sale value = price without the paint job, less km")
+    # old Kenworths: +400 like an unworn part (KW 01..12 test, 2026-12-08)
+    w900 = next(t.unit for t in trucks if s._truck_model(s.doc[t.unit]) == "kenworth.w900")
+    kept = dict(fleet.MODEL_EXTRA)
+    fleet.MODEL_EXTRA.clear()
+    plain = fleet.sell_value(s, w900)
+    fleet.MODEL_EXTRA.update(kept)
+    km = int(s.doc[w900].get("odometer", "0") or 0)
+    check(fleet.sell_value(s, w900) - plain == round(400 * (1 - km / fleet.TRAILER_KM_LIMIT)),
+          "a Kenworth W900 sells for 400 more (less km), as the game pays")
     left = o.drivers_left
     check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
     n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money
@@ -1098,6 +1108,8 @@ def test_used(work):
         check(len(offers) > 5, f"{len(offers)} offers on the market")
         check(all(o.sell == fleet.sell_value(s, o.truck) > 0 for o in offers), "each offer shows what it sells for")
         check(all(o.stars == fleet.condition_stars(s, o.truck) for o in offers), "each offer shows its stars")
+        check(all(o.restore == fleet.restore_price(s, o.truck) > o.new_price for o in offers),
+              "each offer shows its Total Restore price (parts x 1.1 + 1,000 each: more than new)")
         # the stars rule, from the 32 test trucks checked in game (2026-12-08)
         for km, worn, want in ((0, 0.08, 5), (0, 0.10, 4), (0, 0.30, 2), (0, 0.75, 1), (400_000, 0, 5),
                                (500_000, 0, 4), (1_250_000, 0, 3), (300_000, 0.08, 4), (0, 0.09, 5)):

@@ -219,6 +219,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   Those are shown in **green**.
 - A **Condition** column shows the game's condition stars (★★★★☆). The hover cards for
   your own trucks and trailers show them too.
+- A **Total Restore** column shows what the game's service charges to make the truck like
+  new. It uses the rule measured on trailers; it hasn't been checked on a truck in the game yet.
 - The same count choices and driver hiring as Buy trucks.
 
 ### Buy trailers
@@ -237,6 +239,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 - The game has no used trailer market, so the app makes its own offers in **km bands**,
   with matching wear and lower prices. Each one is priced at what the game pays when you
   sell it, so it sells back for what it cost.
+- A **Total Restore** column shows what the game charges to make the trailer like new
+  (checked in the game).
 
 ### Copy from save
 
@@ -309,8 +313,8 @@ Change parts on many vehicles at once.
 - Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
   12,500 km, less worn-in wear on the engine, gearbox, chassis and cabin (trailers: chassis
   and body). Checked in game on new and used trucks and trailers in both games: usually
-  within about 25 of the game's figure. Used Kenworth trucks come out about $400 under,
-  and the reason isn't known yet.
+  within about 25 of the game's figure. The older Kenworth T680 (2014) and W900 sell for
+  $400 more than that (see the fun facts below).
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
   can't be turned into money. Anything bought in Charge mode sells for what the game pays
@@ -465,6 +469,10 @@ Things I learned about the two games while working on this app:
   down at random (75% to 115% of the truck's value), but the sell price follows a fixed
   rule: price without paint, less km and wear. An ETS2 DAF NGD XF bought used for €90,154
   sold back for €107,163 straight away.
+- **The older Kenworths carry a hidden $400.** The game pays $400 more for a Kenworth
+  T680 (2014) or W900 than its parts add up to, with any engine. Km lowers that $400 like
+  any part, but wear doesn't. The newer T680 doesn't have it, and it isn't in any game file.
+  Found with a test save of 12 trucks.
 - **The garage list shows 0 km for a used truck.** The truck still keeps its real mileage,
   and that mileage lowers its sell price.
 - **A vehicle's price is the sum of its parts.** Buying a truck, car or bus takes exactly
