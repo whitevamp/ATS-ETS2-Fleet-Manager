@@ -217,6 +217,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 - A **Sells for** column shows what the game would pay for each truck once it is yours. The
   dealer's prices go up and down at random, so some trucks sell for more than they cost.
   Those are shown in **green**.
+- A **Condition** column shows the game's condition stars (★★★★☆). The hover cards for
+  your own trucks and trailers show them too.
 - The same count choices and driver hiring as Buy trucks.
 
 ### Buy trailers
@@ -440,6 +442,12 @@ only run on my PC for now. The app itself doesn't need them.
 ## Fun facts about ATS and ETS2
 
 Things I learned about the two games while working on this app:
+
+- **How the condition stars work.** The game averages the permanent (worn-in) wear of the
+  engine, gearbox, chassis, cabin and wheels, adds 2% for every 100,000 km, and takes off one
+  star for every full 10%. So a truck with one badly worn part can still show 5 stars, and a
+  truck with no wear at all drops to 4 stars at 500,000 km and to 3 at 1,000,000 km.
+  Repairable damage doesn't count. Found with two test saves of 16 trucks each.
 
 - **Swapping parts costs more in ETS2.** In the truck shop's configurator, ETS2 gives
   back only 60% of the old engine's, gearbox's, tyres' or rims' price: a 40% "used" cut.

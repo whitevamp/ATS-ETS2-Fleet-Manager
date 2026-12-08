@@ -778,7 +778,7 @@ class MainFrame(ttk.Frame):
         dist = "Miles" if self.save.game == "ATS" else "Km"
         cols = (("model", 230, "Truck", "w"), ("price", 95, "Used price", "e"), ("sell", 95, "Sells for", "e"),
                 ("new", 100, "New price", "e"), ("km", 80, dist, "e"), ("wear", 60, "Wear", "e"),
-                ("left", 110, "Offer ends in", "e"))
+                ("stars", 80, "Condition", "center"), ("left", 110, "Offer ends in", "e"))
         tv = ttk.Treeview(box, columns=[c[0] for c in cols], show="headings", height=9, selectmode="browse")
         tv.tag_configure("deal", foreground="#1a7f1a")
         self.used_headings = {c: t for c, _, t, _ in cols}
@@ -825,7 +825,7 @@ class MainFrame(ttk.Frame):
         tv.delete(*tv.get_children())
         key = {"model": lambda o: o.model, "price": lambda o: o.price, "sell": lambda o: o.sell,
                "new": lambda o: o.new_price, "km": lambda o: o.km, "wear": lambda o: o.wear,
-               "left": lambda o: o.days_left}[self.used_sort]
+               "stars": lambda o: o.stars, "left": lambda o: o.days_left}[self.used_sort]
         offers = sorted(sorted(fleet.used_offers(s), key=lambda o: o.model), key=key, reverse=self.used_desc)
         for c, t in self.used_headings.items():
             arrow = (" ▼" if self.used_desc else " ▲") if c == self.used_sort else ""
@@ -834,7 +834,8 @@ class MainFrame(ttk.Frame):
             d =f"{round(o.km * 0.621371):,}" if s.game == "ATS" else f"{o.km:,}"
             left = "ended" if o.days_left <= 0 else f"{o.days_left:.1f} game days"
             tv.insert("", "end", iid=o.offer, values=(o.model, money(s.game, o.price), money(s.game, o.sell),
-                                                      money(s.game, o.new_price), d, f"{o.wear:.0%}", left),
+                                                      money(s.game, o.new_price), d, f"{o.wear:.0%}",
+                                                      fleet.star_text(o.stars), left),
                       tags=("deal",) if o.sell > o.price else ())
         if keep and tv.exists(keep[0]):
             tv.selection_set(keep[0])
@@ -1290,9 +1291,10 @@ class MainFrame(ttk.Frame):
         s, o = self.save, self.ut_offers.get(offer)
         if o is None or o.template not in s.doc:
             return None
-        rows = [r for r in fleet.trailer_details(s, o.template) if r[0] not in ("Mileage", "Part wear")]
+        rows = [r for r in fleet.trailer_details(s, o.template) if r[0] not in ("Mileage", "Part wear", "Condition")]
         d = f"{round(o.km * 0.621371):,} mi" if s.game == "ATS" else f"{o.km:,} km"
         rows += [("Mileage", d), ("Worn-in wear", f"chassis, body and wheels {o.worn:.1%}"),
+                 ("Condition", fleet.star_text(fleet.stars_for(o.km, o.worn))),
                  ("New price", money(s.game, o.new_price)),
                  ("Total Restore", f"{money(s.game, fleet.restore_price(s, o.template))} in the game "
                                    "(makes it like new)")]

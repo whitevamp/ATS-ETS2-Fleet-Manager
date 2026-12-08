@@ -267,7 +267,7 @@ Unlocks tab: each section says "Already ..." in green and greys its button when 
 - Buy trucks list shows full names (`truck_name`) and has the same hover card as Used trucks (`MainFrame.truck_card`), plus Plate and Parked in.
 - `truck_details(save, truck, None)` = a truck you own: no Steering line (only offers store lefthand_traffic). Part wear = `*_wear` + `*_wear_unfixable`.
 - Engine/gearbox from a mod (not in the game's defs) shows as "cat10khp (mod part - no details)".
-- Later: the same card for trailers - Buy trailers (copy), Used trailers, and new trailers. Sortable headings there too.
+- DONE: the same card for trailers - Buy trailers, Used trailers, Copy from save and Sell all have it (user confirmed 2026-12-08), with sortable headings.
   DONE (user confirmed 2026-12-06): Buy trucks, Used trucks, Buy trailers and Used trailers all sort by heading.
 
 ## Trailer hover card (Buy trailers)
@@ -966,4 +966,54 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
 - Checked on copies of the 2026-12-07 backups (ETS2 MaeLing, ATS testing001): the window shows the
   same figures the game gave for the user's 8 used trucks (+-25, Kenworths ~410 under - open).
   Tests: test_used (offer.sell), test_sell (sale_values = plan_sell).
+
+## Truck condition stars - test 1 (user, ETS2 MaeLing "Truck stars TEST", 2026-12-08)
+Built by scratchpad make_stars_test.py on a copy of the MaeLing autosave (user copied it into the
+profile). Only worn-in (`*_wear_unfixable`) wear set, repairable 0, plates STAR 01..16.
+
+| plate | worn-in wear | km | stars |
+|---|---|---|---|
+| 01-04 | all parts 0 / 2 / 5 / 8% | 0 | 5 |
+| 05-06 | all 12 / 16% | 0 | 4 |
+| 07-08 | all 20 / 25% | 0 | 3 |
+| 09 | all 30% | 0 | 2 |
+| 10-12 | all 40 / 55 / 75% | 0 | 1 |
+| 13 / 14 / 15 | engine only / cabin only / wheels only 30% | 0 | 5 |
+| 16 | none | 600,000 | 4 |
+
+- Stars = 5 - floor(wear / 10%), at least 1, where wear is an AVERAGE over the parts (one part at 30%
+  -> still 5; with 5 parts a plain average is 6%). Trailers fit (10% chassis/body/wheels -> 4).
+- km counts too (600,000 km, no wear -> 4), unknown how. Test 2 to pin km, part weights, repairable.
+- The game's truck list showed a red "!" status for STAR 09-15 (30% and up / any part at 30%?) - see test 2.
+
+## Truck condition stars - test 2 + the rule (user, ETS2 "Truck stars TEST 2", 2026-12-08)
+| plate | set | stars |
+|---|---|---|
+| 01-04 | 100k / 200k / 300k / 400k km, no wear | 5 |
+| 05-06 | 500k / 800k km | 4 |
+| 07-08 | 1,000,000 / 1,250,000 km | 3 |
+| 09-13 | ONE part worn-in 45%: engine / transmission / chassis / cabin / wheels | 5 |
+| 14 | all parts worn-in exactly 10% | 4 |
+| 15 | all parts REPAIRABLE 25%, worn-in 0 | 5 |
+| 16 | 300,000 km + all worn-in 8% | 4 |
+
+RULE (fits all 32 trucks of tests 1+2):
+  loss  = average worn-in wear of the 5 parts (engine, transmission, chassis, cabin, wheels;
+          wheels = average of the wheel entries) + km / 5,000,000
+  stars = 5 - floor(loss * 10), at least 1
+- Repairable wear does NOT count (STAR 15). Every part weighs the same; wheels count
+  (one part at 45% = 9% average -> 5; with 4 parts it would be 11.25% -> 4).
+- km factor: the data allow 1/5,000,000 .. 1/4,166,667 per km (500k -> 4, 400k -> 5,
+  1.25M -> 3); 1/5,000,000 picked (= km fraction of the 1,250,000 sell limit / 4).
+- Exactly 10% gives 4 (STAR 14), so the step is floor, not round.
+- Trailers: same rule over chassis/body/wheels assumed (one data point: 10% -> 4); km on
+  trailers not tested.
+- Red "!" status in the game's truck list: any of engine/transmission/chassis/cabin worn-in
+  >= somewhere in (20%, 25%] (test 1 STAR 08 at 25% yes, STAR 07 at 20% no). Wheels, km and
+  repairable wear don't trigger it.
+- Sell prices for these trucks not reported yet (high km/wear sell check still open).
+- BUILT 2026-12-08: fleet.condition_stars / stars_for / star_text (STAR_KM, STAR_PARTS). Shown as a
+  "Condition" row on the truck and trailer hover cards (truck_details / trailer_details), a
+  "Condition" column in Used trucks (UsedOffer.stars, sortable), the used-trailer card (from the
+  offer's km + worn) and the CLI used list. test_used checks the rule on the test-save cases.
 

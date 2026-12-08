@@ -1097,6 +1097,25 @@ def test_used(work):
         offers = fleet.used_offers(s)
         check(len(offers) > 5, f"{len(offers)} offers on the market")
         check(all(o.sell == fleet.sell_value(s, o.truck) > 0 for o in offers), "each offer shows what it sells for")
+        check(all(o.stars == fleet.condition_stars(s, o.truck) for o in offers), "each offer shows its stars")
+        # the stars rule, from the 32 test trucks checked in game (2026-12-08)
+        for km, worn, want in ((0, 0.08, 5), (0, 0.10, 4), (0, 0.30, 2), (0, 0.75, 1), (400_000, 0, 5),
+                               (500_000, 0, 4), (1_250_000, 0, 3), (300_000, 0.08, 4), (0, 0.09, 5)):
+            check(fleet.stars_for(km, worn) == want, f"{km:,} km, {worn:.0%} worn-in -> {want} stars")
+        o0 = offers[0]
+        v = s.doc[o0.truck]
+        kept = list(v.fields)
+        for part in fleet.STAR_PARTS["vehicle"]:
+            k = part + "_unfixable"
+            if v.get_array(k):
+                v.set_array(k, ["0"] * len(v.get_array(k)))
+            else:
+                v.set(k, "0")
+        v.set("odometer", "0")
+        v.set("engine_wear_unfixable", "&" + __import__("struct").pack(">f", 0.45).hex())  # one part only
+        v.set("cabin_wear", "&3f000000")  # repairable 50%: doesn't count
+        check(fleet.condition_stars(s, o0.truck) == 5, "one part at 45% and repairable wear -> still 5 stars")
+        v.fields[:] = kept
         o = offers[0]
         src_truck = s.doc[o.truck]
         garages = [g.name for g in s.garages() if not g.owned][:1]

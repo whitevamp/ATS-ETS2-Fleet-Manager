@@ -482,6 +482,7 @@ class UsedOffer:
     wear: float         # worst worn-in (unfixable) wear, 0..1
     days_left: float    # until the offer expires (game days)
     sell: int = 0       # what the game pays for it once bought (sell_value; the dealer's price is random)
+    stars: int = 5      # the game's condition stars (condition_stars)
 
 
 def _hexf(v):
@@ -514,7 +515,7 @@ def used_offers(save):
         out.append(UsedOffer(name, tname, truck_name(save, tname), int(o.get("price", "0")),
                              save.price(tname), int(v.get("odometer", "0")), wear,
                              (int(o.get("expiration_game_time", "0")) - now) / 1440,
-                             sell_value(save, tname)))
+                             sell_value(save, tname), condition_stars(save, tname)))
     return out
 
 
@@ -588,6 +589,44 @@ WEAR_PARTS = {
     "vehicle": {"engine_wear": "/engine/", "transmission_wear": "/transmission/",
                 "chassis_wear": "/chassis/", "cabin_wear": "/cabin/"},
 }
+
+
+# Condition stars on the game's truck card. Fitted to 32 test trucks (ETS2 MaeLing, user, 2026-12-08):
+# loss = the average worn-in wear of the parts (every part weighs the same, wheels count, repairable
+# wear does not) + km / 5,000,000; stars = 5 - one per full 10% of loss, at least 1.
+# km: 400k -> 5, 500k -> 4, 1M and 1.25M -> 3 (the data allow 1/5.0M .. 1/4.17M per km).
+# Trailers: same rule over chassis / body / wheels assumed (10% -> 4 checked; km not checked).
+STAR_KM = 5_000_000
+STAR_PARTS = {"vehicle": ("engine_wear", "transmission_wear", "chassis_wear", "cabin_wear", "wheels_wear"),
+              "trailer": ("chassis_wear", "trailer_body_wear", "wheels_wear")}
+
+
+def stars_for(km, worn):
+    """Stars from km and the average worn-in wear (0..1)."""
+    loss = worn + km / STAR_KM
+    return max(1, min(5, 5 - int(loss * 10 + 1e-6)))
+
+
+def star_text(n):
+    return "★" * n + "☆" * (5 - n)
+
+
+def condition_stars(save, unit):
+    """The condition stars the game shows for a truck / trailer (see STAR_KM above)."""
+    u = save.doc[unit]
+    is_trailer = u.type == "trailer"
+    units = _trailer_chain(save, unit) if is_trailer else [unit]
+    vals = []
+    for name in units:
+        v = save.doc[name]
+        for part in STAR_PARTS["trailer" if is_trailer else "vehicle"]:
+            arr = v.get_array(part + "_unfixable")
+            if arr:
+                vals.append(sum(_hexf(x) for x in arr) / len(arr))
+            elif v.get(part + "_unfixable") is not None:
+                vals.append(_hexf(v.get(part + "_unfixable") or "0"))
+    worn = sum(vals) / len(vals) if vals else 0.0
+    return stars_for(int(u.get("odometer", "0") or 0), worn)
 
 
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
@@ -1480,6 +1519,7 @@ def truck_details(save, truck, lefthand_traffic=False):
              ("chassis", wear.get("chassis")), ("cabin", wear.get("cabin")),
              ("wheels", max(wheels) if wheels else None)]
     out.append(("Part wear", "  ".join(f"{n} {int(x * 100)}%" for n, x in parts if x is not None)))
+    out.append(("Condition", star_text(condition_stars(save, truck))))
     return out
 
 
@@ -1645,6 +1685,7 @@ def trailer_details(save, trailer):
     if wheels:
         wear["wheels"] = max(wheels)
     out.append(("Part wear", "  ".join(f"{n} {int(x * 100)}%" for n, x in wear.items())))
+    out.append(("Condition", star_text(condition_stars(save, trailer))))
     return out
 
 

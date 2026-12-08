@@ -325,11 +325,11 @@ def buy_used(save, state):
     ats = save.game == "ATS"
     print(f"\n  Used trucks for sale:")
     print(f"  {'#':>4}  {'model':<28}{'used price':>14}{'sells for':>14}{'new price':>14}{'miles' if ats else 'km':>10}"
-          f"{'wear':>6}  ends in")
+          f"{'wear':>6}  {'stars':<6} ends in")
     for i, o in enumerate(offers, 1):
         d = round(o.km * 0.621371) if ats else o.km
         print(f"  {i:>4}  {o.model[:27]:<28}{money(save, o.price):>14}{money(save, o.sell):>14}"
-              f"{money(save, o.new_price):>14}{d:>10,}{o.wear:>6.0%}  {o.days_left:.1f} game days"
+              f"{money(save, o.new_price):>14}{d:>10,}{o.wear:>6.0%}  {fleet.star_text(o.stars):<6} {o.days_left:.1f} game days"
               + ("   <- sells for more" if o.sell > o.price else ""))
     print("  (sells for = what the game pays once it is yours; the dealer's prices are random)")
     n = ask_int("Which used truck", 0, len(offers), allow=("q",))
