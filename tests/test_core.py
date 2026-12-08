@@ -266,6 +266,27 @@ def test_sell(work):
           and fleet.restore_price(s, hooked) < math.floor(sum(1000 + 1.1 * fleet._part_price(s, a)
                                                                 for a in accs)),
           "Total Restore leaves hookups out, rounds down (13 trucks checked in game)")
+    # truck damage (5 damaged ATS trucks, 2026-12-08): per part, capped at 90%; wheels: damage only
+    u = s.doc[hooked]
+    kept = list(u.fields)
+    def hexf(x):
+        import struct
+        return "&" + struct.pack(">f", x).hex()
+    for f in ("engine_wear", "transmission_wear", "chassis_wear", "cabin_wear"):
+        u.set(f, "0"); u.set(f + "_unfixable", "0")
+    n_w = len(u.get_array("wheels_wear")) or 1
+    u.set_array("wheels_wear", ["0"] * n_w); u.set_array("wheels_wear_unfixable", ["0"] * n_w)
+    clean = fleet.sell_value(s, hooked)
+    u.set_array("wheels_wear_unfixable", [hexf(0.1)] * n_w)
+    check(fleet.sell_value(s, hooked) == clean, "worn-in wheel wear doesn't lower a truck's sale value")
+    u.set_array("wheels_wear", [hexf(0.5)] * n_w)
+    check(fleet.sell_value(s, hooked) < clean, "wheel damage lowers it")
+    u.set_array("wheels_wear", ["0"] * n_w); u.set_array("wheels_wear_unfixable", ["0"] * n_w)
+    u.set("chassis_wear", hexf(0.95))
+    at95 = fleet.sell_value(s, hooked)
+    u.set("chassis_wear", hexf(0.9))
+    check(at95 == fleet.sell_value(s, hooked) < clean, "a truck part loses at most 90% of its price")
+    u.fields[:] = kept
     left = o.drivers_left
     check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
     n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money

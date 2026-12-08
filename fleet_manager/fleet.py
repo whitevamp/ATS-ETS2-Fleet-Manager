@@ -599,6 +599,10 @@ WEAR_PARTS = {
     "vehicle": {"engine_wear": "/engine/", "transmission_wear": "/transmission/",
                 "chassis_wear": "/chassis/", "cabin_wear": "/cabin/"},
 }
+# wheel parts that lose the wheels' repairable damage (f_/r_ tire, hub, nuts; the disc = rim doesn't).
+# Fits as well as "tyres x 1.12 x damage" - the 5 test trucks all had the same wheels, so not settled.
+TRUCK_WHEEL_PARTS = ("_tire/", "_hub/", "_nuts/")
+TRUCK_MAX_LOSS = 0.9       # a truck part never loses more than 90% of its price to wear
 
 
 # Condition stars on the game's truck card. Fitted to 32 test trucks (ETS2 MaeLing, user, 2026-12-08):
@@ -642,7 +646,8 @@ def condition_stars(save, unit):
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
     """What the game pays for a vehicle when you sell it (see the notes above): every part but the
     paint job (parts include their hookups), less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
-    part (trailers: chassis, body; trucks / cars / buses: engine, gearbox, chassis, cabin).
+    part (trailers: chassis, body; trucks / cars / buses: engine, gearbox, chassis, cabin, tyres -
+    per part, at most 90% of it).
     km / worn / damage override the vehicle's own state (for pricing a used offer): km for every
     unit, worn = worn-in (unfixable) wear, damage = repairable wear, both 0..1."""
     total = 0.0
@@ -658,10 +663,26 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
             if a not in save.doc or save.doc[a].type == PAINT_TYPE:
                 continue
             price = _part_price(save, a)
+            path = save.doc[a].get("data_path", "")
+            if not is_trailer:
+                # trucks: each worn part (engine, gearbox, chassis, cabin) loses (repairable +
+                # 2 x worn-in) x its price, at most 90% of it; tyres / hubs / nuts lose the wheels'
+                # repairable damage only (worn-in wheel wear doesn't count); each part's value is
+                # rounded up (5 damaged ATS trucks, 1% .. 99% damage, 2026-12-08).
+                field_ = next((f for f, folder in where.items() if folder in path), None)
+                loss = 0.0
+                if field_:
+                    w = _wear_of(u, field_ + "_unfixable") if worn is None else worn
+                    d = _wear_of(u, field_) if damage is None else damage
+                    loss = min(d + 2 * w, TRUCK_MAX_LOSS)
+                elif any(x in path for x in TRUCK_WHEEL_PARTS):
+                    d = _wear_of(u, "wheels_wear") if damage is None else damage
+                    loss = min(d, TRUCK_MAX_LOSS)
+                value += math.ceil(price * left - price * loss - 1e-6)
+                continue
             # each part's km-cut value rounded UP: the 4 trailer tests exact (were 3 under), trucks
             # with km 0..6 under (were 6..22) - 2026-12-08. The guard keeps whole values whole.
             value += math.ceil(price * left - 1e-6)
-            path = save.doc[a].get("data_path", "")
             for field_, folder in where.items():
                 if folder in path:
                     frame[field_] += price

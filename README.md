@@ -312,11 +312,12 @@ Change parts on many vehicles at once.
   shows a range when their km or wear differ.
 - A clear red warning dialog appears before selling. Cancel is the default button.
 - Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
-  12,500 km, less worn-in wear on the engine, gearbox, chassis and cabin (trailers: chassis
-  and body). Checked in game on new and used trucks and trailers in both games: exact to the
-  dollar for new vehicles, and within about 6 once they have km. Each part's value
-  after the km cut is rounded up, as the game does. Lights, toys and horns fitted on a part
-  count too (see the fun facts below).
+  12,500 km, less wear and damage on the engine, gearbox, chassis and cabin (trailers: chassis
+  and body). On a truck each part loses at most 90% of its price, and crash damage to the
+  wheels counts too (their worn-in wear doesn't). Checked in game on new, used and crashed
+  trucks and on trailers: exact to the dollar for new vehicles, and within about 10 once
+  they have km or damage. Each part's value is rounded up, as the game does. Lights, toys
+  and horns fitted on a part count too (see the fun facts below).
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
   can't be turned into money. Anything bought in Charge mode sells for what the game pays

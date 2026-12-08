@@ -1070,8 +1070,8 @@ RULE (fits all 32 trucks of tests 1+2):
 - Total Restore columns (built 2026-12-08, user asked): Used trucks ("Total Restore" after Condition,
   UsedOffer.restore = restore_price(offer truck), sortable; also a line on the used-truck card) and
   Used trailers (one price per kind = restore_price(template), sortable). restore_price works on a
-  truck unchanged (no slave_trailer -> one unit). TRUCKS NOT CHECKED IN GAME: to check, compare one
-  used truck's Total Restore in the game's service screen with the column. Test: test_used.
+  truck unchanged (no slave_trailer -> one unit). Trucks CHECKED IN GAME later the same day (13
+  trucks exact, without hookups, rounded down - see "Hookups" below). Test: test_used, test_sell.
 
 ## Hookups: the "Kenworth 400" solved (2026-12-08)
 - User's Peterbilt test (ATS testing001, new from the dealer, then the sell dialog):
@@ -1116,3 +1116,49 @@ RULE (fits all 32 trucks of tests 1+2):
   +4, Mack 35,905 km +2, Cascadia +2, Peterbilt 60,060 km +6). Rounding each part normally or
   down, or 32-bit floats, fit worse. Remaining +0..6 not explained.
 
+
+## Damage test, first try (user, testing001, 2026-12-08, W900 86" Studio Sleeper 572715)
+- Total Restore stayed 212,499 at 3%, 2%, 42%, 53% and 57% damage = the app's figure exactly:
+  damage / wear don't change the restore price (all parts priced as new).
+- One sell price, 69,108 - taken AFTER the truck hit 100% damage (user), and no save has that
+  state (latest saves: autosave / 12 at ~57%, app 64,683; autosave_drive_1 at ~53%, app 69,900).
+  So the game paid MORE at 100% than the app says at 57%: damage counts for less than the app's
+  x 1 on trucks, or is capped. Can't fit without a save. NEXT: a clean test - service screen + sell
+  dialog + a manual save, no driving in between, at 2-3 damage levels (one light).
+- Update (user): the "100%" was the IN-CAB gauge; the service screen said 57% at the same time,
+  so the sale was most likely at the saved ~57% state (autosave / 12; the list's 2 mi = odometer 4 km
+  without its float part). The cab gauge looks like the WORST part (chassis_wear .9955 -> 100%),
+  the service bar an overall figure. If so: game 69,108, app 64,683 = app 4,425 too LOW.
+  Deductions there: repairable d x price 75,381, worn-in 2w x price 7,083 (worn-in = 4% of each hit's
+  damage). Fits tried, none exact: d x 0.941; worn x 1; d only; displayed (floored) %. Needs the
+  clean test (light + heavy damage separates the repairable and worn-in factors).
+- Wheel wear lives in wheels_wear[] / wheels_wear_unfixable[] (one per axle); _wear_of("wheels")
+  reads nothing (field name is wheels_wear).
+- Volvo VNL 860 (200217, testing001): Total Restore 222,303 at 1% and 6% damage = app exactly. At 0%
+  the game offers no restore ("Your vehicle is in perfect condition"). In-cab gauge 1% when the
+  worst part was 1%, 9% when chassis showed 8% (service floors, gauge rounds?) - more support for
+  gauge = worst part. No save / sell price at those states, so no damage data yet.
+- Save 13 (testing001, 14:53) HAS the damaged Volvos: 200217 VNL 860 (engine .0387, gearbox .0232,
+  chassis .0881, cabin .0705; worn-in ~4% of that) app sells 149,211; 103204 VNL 300 (.046 / .0276 /
+  .0921 / .0737) app sells 130,200, restore 200,852. Waiting for the game's sell prices from save 13.
+- RESULTS from save 13 (user, game sell dialog, no driving): 504577 VNL 300 (no damage, 6 km) 134,975 =
+  app exactly; 103204 VNL 300 (light damage) 130,205, app 130,200 (+5); 200217 VNL 860 (light) 149,147,
+  app 149,211 (-64). Deduction / (repairable x price + 2 x worn-in x price) = 0.999 and 1.009, so
+  the trailer rule (repairable x 1, worn-in x 2) holds for LIGHT truck damage. The W900 heavy sale
+  (save 12 state; its "2 mi" = odometer 4 km without the float part, and its cab gauge 100% = chassis
+  .9955) gives 0.946: heavy damage costs less than linear. A cap on chassis at ~0.83 would fit but is
+  a guess from one point. Wheel damage doesn't fit consistently (103204 says no, 200217 maybe).
+  App left as is (x 1); heavy damage on trucks off by up to ~6%. To pin the curve: sales at ~25% and
+  ~75% damage with a save each.
+- MORE SALES (user, save 15, 2026-12-08): 347761 VNL 300 at ~13% (Woodward - relocating to another
+  state gives the truck a new plate; was 507183) 112,374; 220232 VNL 300 at ~46% 77,079. Both
+  Total Restore 187,366 = app.
+- FITTED (all 5 damaged sales + every earlier check): truck part value = ceil(price x (1 - km/1.25M)
+  - price x loss); loss = min(repairable + 2 x worn-in, 0.9) for engine / gearbox / chassis / cabin;
+  tyres + hubs + nuts (not the disc = rim) lose min(wheels repairable damage, 0.9) - worn-in wheel
+  wear does NOT count (KW 03/07/11/12 + the dealer trucks have 10% worn wheels and match exactly
+  without it). Results: 347761 -4, 220232 -5, 200217 -3, W900 572715 -10 (the 90% cap explains its
+  "6% too little" - chassis .9955 + 2 x .0498 capped at .9), 504577 0. Equally good: tyres only x
+  1.12 x damage (same wheels on all 5 trucks, can't tell apart). Outlier: 103204 +69 (app 69 under) -
+  maybe its save didn't match the sale. Trailers keep their own rule (no cap / wheels; checked
+  before). BUILT: fleet.trailer_value truck branch, TRUCK_WHEEL_PARTS, TRUCK_MAX_LOSS; test_sell.
