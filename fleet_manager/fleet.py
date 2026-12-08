@@ -683,17 +683,25 @@ def make_used(save, trailer, km, worn):
 
 
 # ------------------------------------------------------------------------------- selling
-# def/economy_data.sii: "truck_refund: 0.6  # 60% of original price" (ATS and ETS2). The game
-# has no separate trailer figure, so trailers are valued the same way.
-SELL_REFUND = 0.6
+# Checked in game by the user (2026-12-07), new vehicles at 0 km: the game pays the price WITHOUT
+# the paint job, in both games, for trucks, trailers, cars and buses:
+#   ETS2 Mercedes New Actros GigaSpace 182,215 (paint 3,510) -> "sell for EUR 178,705"
+#   ATS Kenworth T680 76" Sleeper 166,295 (paint 4,500) -> "sell for $161,795"
+#   ETS2 Volvo 9700 DD bus 481,310 (paint 6,600) -> card "Current value EUR 474,710"
+#   ATS Ford F150 75,450 (paint 4,400) -> card "Current value $71,050"
+#   Flatbed 30,700 (paint 2,600) -> "sell for 28,100" in both games (trailer_value, as before)
+# So economy_data's "truck_refund: 0.6" is NOT the sale price; it is what the ETS2 shop pays back
+# for a part taken off (PART_REFUND, see SWAP_REFUND). Trucks / cars / buses with km: assumed to
+# lose value like trailers (1% per 12,500 km) - not checked in game. Their wear is not counted.
+PART_REFUND = 0.6
 
 
 @dataclass
 class SellOrder:
     kind: str                                    # "truck", "trailer", "car" or "bus"
     units: list = field(default_factory=list)    # [(unit, sale value)]
-    # unit -> "free" (added by this tool in Free mode: sells for 0) / "paid" (Charge mode: 60% of
-    # what was paid); not listed = bought in the game, 60% of its price
+    # unit -> "free" (added by this tool in Free mode: sells for 0) / "paid" (Charge mode: what
+    # the game pays); not listed = bought in the game, what the game pays
     record: dict = field(default_factory=dict)
     skipped: list = field(default_factory=list)  # [(unit, reason)] - never sold
     drivers_left: int = 0                        # AI drivers whose truck is sold (they stay, idle)
@@ -708,11 +716,15 @@ class SellOrder:
 
 
 def sell_value(save, unit):
-    """What the game pays back. Trailers: the rule measured in-game (trailer_value: all parts but
-    the paint, less km and wear). Trucks: 60% of the purchase price (economy_data truck_refund)."""
+    """What the game pays for a vehicle: its price without the paint job. Trailers: trailer_value
+    (less km and wear, measured). Trucks, cars, buses: less km the trailer way (assumed)."""
     if save.doc[unit].type == "trailer":
         return trailer_value(save, unit)
-    return round(save.price(unit) * SELL_REFUND)
+    u = save.doc[unit]
+    paint = sum(_part_price(save, a) for a in u.get_array("accessories")
+                if a in save.doc and save.doc[a].type == PAINT_TYPE)
+    km = int(u.get("odometer", "0") or 0)
+    return max(0, round((save.price(unit) - paint) * max(0.0, 1 - km / TRAILER_KM_LIMIT)))
 
 
 def plan_sell(save, kind, units):
@@ -744,11 +756,8 @@ def plan_sell(save, kind, units):
             if rec and rec[0] == "free":
                 value = 0
                 order.record[u] = "free"
-            elif rec and kind == "trailer":  # paid for with this tool: the game's own value
+            elif rec:  # paid for with this tool: the game's own value
                 value = sell_value(save, u)
-                order.record[u] = "paid"
-            elif rec:
-                value = round(rec[1] * SELL_REFUND)
                 order.record[u] = "paid"
             else:
                 value = sell_value(save, u)
@@ -1899,7 +1908,7 @@ def swap_breaks(save, truck, old, new):
 # Charge mode cost = new parts' prices - 60% (ETS2) / 100% (ATS, see SWAP_REFUND) of the old parts'
 # prices (refund, or the price list when 0) - the game's truck shop, checked in ETS2: D17A780 EUR 25,560 -> D13S420A EUR 11,700 shows
 # "Refunds -15,336, Total -3,636"; AT2812G 10,000 -> AT2812G R 16,000: "Refunds -6,000, Total 10,000".
-# The 60% is economy_data truck_refund (SELL_REFUND), the same as selling a truck. Tyres too
+# The 60% is economy_data truck_refund (PART_REFUND; it is not the sale price). Tyres too
 # (Trailmaster 1,430 -> Elemental 1,625: "Refunds -858, Total 767"). Paint jobs give nothing back:
 # a 4,600 paint swapped for another 4,600 one cost 4,600.
 SWAP_SLOTS = (
@@ -2246,12 +2255,12 @@ def _save_vector(text):
 # What the shop pays back for a part taken off, by game (checked in game by the user, 2026-12-07):
 # ETS2 60% (engines, gearboxes, tyres, rims, bus gearbox), ATS 100% (truck engine $37,950 ->
 # "Refunds -37,950", gearbox, tyres, rims, car interior / rims). Paint: nothing back in both.
-SWAP_REFUND = {"ATS": 1.0, "ETS2": SELL_REFUND}
+SWAP_REFUND = {"ATS": 1.0, "ETS2": PART_REFUND}
 
 
 def swap_share(game):
     """Share of an old part's price the game's shop pays back on a swap (ATS 1.0, ETS2 0.6)."""
-    return SWAP_REFUND.get(game, SELL_REFUND)
+    return SWAP_REFUND.get(game, PART_REFUND)
 
 
 def swap_refund(save, acc):

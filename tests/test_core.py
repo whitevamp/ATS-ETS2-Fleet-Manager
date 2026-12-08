@@ -236,7 +236,17 @@ def test_sell(work):
     pick = [t.unit for t in trucks if not t.role][:6]
     o = fleet.plan_sell(s, "truck", yours + pick)
     check(o.count == len(pick) and len(o.skipped) == len(yours), f"{len(yours)} own truck(s) refused")
-    check(o.total == sum(round(s.price(u) * 0.6) for u in pick), "sale value = 60% of the price")
+    check(o.total == sum(fleet.sell_value(s, u) for u in pick), "sale value = what the game pays")
+    for u in pick:  # in game: price without the paint job, less km
+        paint = sum(fleet._part_price(s, a) for a in s.doc[u].get_array("accessories")
+                    if s.doc[a].type == fleet.PAINT_TYPE)
+        km = int(s.doc[u].get("odometer", "0") or 0)
+        want = round((s.price(u) - paint) * max(0.0, 1 - km / fleet.TRAILER_KM_LIMIT))
+        if fleet.sell_value(s, u) != want:
+            check(False, f"sell value of {u}: {fleet.sell_value(s, u)} != {want}")
+            break
+    else:
+        check(True, "truck sale value = price without the paint job, less km")
     left = o.drivers_left
     check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
     n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money
@@ -291,9 +301,10 @@ def test_purchase_record(work):
     o = fleet.plan_sell(s, "truck", free + paid + [tpl.unit])
     v = dict(o.units)
     check(v[free[0]] == 0 and o.record[free[0]] == "free", "free truck (not written yet) sells for 0")
-    check(v[paid[0]] == 60000 and o.record[paid[0]] == "paid", "charged truck sells for 60% of what was paid")
-    check(v[tpl.unit] == round(s.price(tpl.unit) * 0.6) and tpl.unit not in o.record,
-          "game-bought truck: 60% of its price")
+    check(v[paid[0]] == fleet.sell_value(s, paid[0]) and o.record[paid[0]] == "paid",
+          "charged truck sells for what the game pays")
+    check(v[tpl.unit] == fleet.sell_value(s, tpl.unit) and tpl.unit not in o.record,
+          "game-bought truck: what the game pays")
     storage.write_save(s)
     s2 = SaveGame(slot, "ATS")  # the game renames _nameless ids on save: plates carry the record
     rec = ledger.lookup(s2)

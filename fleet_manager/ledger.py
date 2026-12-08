@@ -1,8 +1,8 @@
 """Purchase record: which vehicles this tool added, and whether they were paid for.
 
 Keeps Free mode from turning into a money printer: a truck/trailer added for free sells for
-nothing; one bought in Charge mode sells for 60% of what was actually paid. Vehicles bought in the
-game itself aren't in the record and sell as the game would sell them.
+nothing; one bought in Charge mode sells for what the game pays (the price without the paint
+job, less km). Vehicles bought in the game itself aren't in the record and sell the same way.
 
 Vehicles are found by license plate (per game + profile): the game renames the save's
 _nameless unit ids every time it saves, but keeps plates, and every copy this tool makes gets

@@ -297,7 +297,7 @@ Unlocks tab: each section says "Already ..." in green and greys its button when 
 ## Bulk sell (trucks and trailers) - Sell tab
 - Sell tab: Trucks / Trailers toggle, multi-select list (same columns, sorting, hover card), buttons "Highlight all in ticked garages", "Highlight all", "Clear highlight". Nothing highlighted at start.
 - Confirm = `SellDialog`: bold red "WARNING / You are about to SELL N TRUCKS!" box, Cancel is the focused default, Esc cancels.
-- Value: def/economy_data.sii `truck_refund: 0.6` -> 60% of save.price (all parts incl. slave trailers). No trailer figure exists in the game, so trailers use 0.6 too. Charge mode adds it to the bank; Free mode leaves the bank alone.
+- Value: def/economy_data.sii `truck_refund: 0.6` -> 60% of save.price (all parts incl. slave trailers). No trailer figure exists in the game, so trailers use 0.6 too. (SUPERSEDED 2026-12-07: see "Selling = price without the paint job") Charge mode adds it to the bank; Free mode leaves the bank alone.
 - `fleet.plan_sell(save, kind, units)` -> SellOrder (units [(unit, value)], skipped [(unit, reason)], drivers_left). Never sells the player's own / in-use truck or trailer, or the truck in the player's driver slot.
 - `fleet.apply_sell`: removes from player.trucks/trailers + the log at the same index; truck garage slot -> null (its AI driver stays, idle); trailer dropped from garage.trailers; driver_ai fields pointing at it (assigned_trailer, adopted_truck...) -> null; deletes unit, parts, slave chain, log + log entries, but keeps anything still referenced from outside; trailer_def dropped from player.trailer_defs only when no owned trailer uses it.
 - Refs found in the ATS fleet save: trucks <- player.trucks, garage.vehicles, player_vehicles.vehicle (own truck only); trailers <- player.trailers, garage.trailers, driver_ai.assigned_trailer. economy_event unit_link points at drivers, not vehicles.
@@ -309,7 +309,7 @@ Unlocks tab: each section says "Already ..." in green and greys its button when 
 - `fleet_manager/ledger.py`, SQLite file `purchases.sqlite` in the app folder (Python's sqlite3, nothing to install). Table purchases(game, profile, plate, kind, mode free/charge, paid, added).
 - Keyed by game + profile folder + license plate: the game renames _nameless ids on every save, plates stay; every copy the tool makes gets its own plate.
 - fleet.apply notes each new truck/trailer (paid = unit price / set item price in Charge mode, 0 in Free); apply_sell notes the plate as sold. Kept on `save.ledger_pending` and stored only by storage.write_save (after the game file is written) - discarded changes never count.
-- plan_sell: "free" -> sells for 0; "charge" -> 60% of what was paid; not on record (bought in the game, or added before the record existed) -> 60% of the price. SellOrder.record marks them; Sell list shows "(added free)", preview counts them.
+- plan_sell: "free" -> sells for 0; "charge" -> 60% of what was paid; not on record (bought in the game, or added before the record existed) -> 60% of the price. (SUPERSEDED 2026-12-07: see "Selling = price without the paint job") SellOrder.record marks them; Sell list shows "(added free)", preview counts them.
 - Limits (guard rail, not anti-cheat): deleting the file or changing a plate in the game resets it.
 - Tests point ledger.DB_PATH at the temp folder - never the real file. test_purchase_record.
 
@@ -558,7 +558,7 @@ The game has NO used-trailer market. Researched (user's request) before building
   same price regardless of wear. Buy price new = all parts incl. paint (108,530, confirmed in-game).
   Measured in ETS2 only; ATS assumed the same. Only one km point measured (linear assumed).
 - Sell tab: trailers now use trailer_value (was 60% of price - wrong for trailers). Trucks still 60%
-  (economy_data truck_refund, not checked in-game). Free-added stays 0.
+  (economy_data truck_refund, not checked in-game). (SUPERSEDED 2026-12-07: see "Selling = price without the paint job") Free-added stays 0.
 - Tab "Used trailers": `fleet.used_trailer_offers` = for each kind you own (one_of_each), 3 offers in km
   bands 20-150k / 150-350k / 350-600k, worn-in = km/4,000,000 x 0.8-1.2 (max 15%) on chassis, body, wheels,
   repairable 0; price = trailer_value in that state. Seeded by game day + kind hash, so the same all day.
@@ -639,7 +639,7 @@ The game has NO used-trailer market. Researched (user's request) before building
 - Apply: data_path + refund (= the part's price) on the same unit; wheels: every axle's unit; paint:
   the new paint's colours written in the game's style ("(&3b1f1f15, 1, 0)").
 - **Money (checked in-game by the user, ETS2)**: the truck shop pays back 60% of the old part's
-  price (economy_data truck_refund, SELL_REFUND - same as selling) and charges the new part's full
+  price (economy_data truck_refund, now PART_REFUND - NOT the sale price, see "Selling = price without the paint job") and charges the new part's full
   price. D17A780 EUR 25,560 -> D13S420A EUR 11,700: "Refunds -15,336, Total to pay -3,636";
   AT2812G 10,000 -> AT2812G R 16,000: "Refunds -6,000, Total 10,000" (save with no mods). The app
   gives exactly -3,636 and 10,000 for the same swaps (engine badges cost 0). Old price = the part's
@@ -859,7 +859,7 @@ The game has NO used-trailer market. Researched (user's request) before building
 
 ## Cars & buses tab (built 2026-12-07)
 - fleet: MOTOR_LISTS {"car": "cars", "bus": "buses"}, plural(), motor_kind, owned_motors, motor_status ('parked on the map' = in my_vehicles, 'in use' = assigned_vehicles), plan_motor(save, units, copies, source) -> Order(kind car / bus, placements = [None] * copies, set_items when several). apply(): kind car / bus clones each item per placement into player.cars / buses (ledger.note_bought with the kind); nothing else changes, as in the game.
-- Selling: plan_sell / apply_sell take kind car / bus (list player.cars / buses, no log, no garage); the one parked on the map is skipped ("the car parked on the map"). Value = 60% of the price like trucks - the game's refund for cars / buses is NOT checked yet.
+- Selling: plan_sell / apply_sell take kind car / bus (list player.cars / buses, no log, no garage); the one parked on the map is skipped ("the car parked on the map"). Value = 60% of the price like trucks - the game's refund for cars / buses is NOT checked yet. (SUPERSEDED 2026-12-07: see "Selling = price without the paint job")
 - validate(): player.cars / buses: no duplicates, every entry a vehicle unit.
 - Window: "Cars & buses" tab (after Sell): list this save / the save loaded on Copy from save; Type, Vehicle (truck_name works for both), Price, Plate, status; Copies of each; Add the copies (the shared _apply: charge, loans, mod check, change list) and Sell highlighted (this save only, SellDialog). describe() has a car / bus branch (no garages). Info line shows Cars / Buses counts.
 - CLI: [V] Cars & buses: list, [C] copy, [F] copy from another save (pick_other_save, now shared with [6]), [S] sell; parse_numbers shared with pick_trailers.
@@ -880,7 +880,7 @@ The game has NO used-trailer market. Researched (user's request) before building
 - ETS2 truck shop: engine OM 471 350 EUR 17,040 -> OM 473 425 21,840: "Refunds -10,224, Total 11,616"; gearbox G281-12 R 16,000 -> G330-12 R 17,000: "Refunds -9,600, Total 7,400" = 60% (and tyres, rims, bus gearbox).
 - Paint: nothing back in both games.
 - Code: fleet.SWAP_REFUND {"ATS": 1.0, "ETS2": 0.6}, swap_share(game); swap_refund uses it and so do every truck / trailer / body / cab swap cost. The window's and CLI's money line show the game's share. test_swap checks both games' in-game numbers.
-- Assumed, not checked: ATS trailer part and body swaps also pay back 100% (same rule as everything else in ATS). Selling a whole truck stays 60% in both (economy_data truck_refund; ATS sale not checked in game).
+- ATS trailer part swaps pay back 100% (checked 2026-12-07: trailer tyres Dynamix $1,800 -> Roadmaster 2,250: "Refunds -1,800, Total 450"; truck rims Steel 580 -> Standard Chromed 645: "Refunds -580, Total 65"). ETS2 truck tyres / rims rechecked at 60% (Trailmaster 1,430 -> Elemental 1,625: -858; rims Standard 1,200 -> Standard Gloss 1,875: -720). ATS trailer BODY swaps: assumed 100%, not checked. Selling: see below.
 - README has a "Fun facts about ATS and ETS2" section (user asked) - add new findings like this there.
 
 ## Part swaps for cars and buses (built 2026-12-07)
@@ -891,3 +891,20 @@ The game has NO used-trailer market. Researched (user's request) before building
 - CLI: Cars & buses menu [P] change parts -> swap_parts(save, state, kind, units).
 - Checked against the user's in-game numbers: Mustang front rims Steel 600 -> Wired 1,500 = 900 (the game showed exactly that, so the configurator figure was one axle); ETS2 Volvo 9700 gearbox AT2612F+RET 16,000 -> AT2612F 11,000 = 1,400; drive tyres on 3 buses = 3 x (4,160 - 60% of 3,640). Window and CLI run on copies, written + reloaded, validate []. Test: test_motor_swap.
 - Many car parts have one choice only in these saves (F150 / Bronco engines, gearboxes, tyres: the tyre size is tied to the rim, so only a matching pair would change - not offered, as for trucks). Not tried in game yet.
+
+## Selling = price without the paint job (checked in game by the user, 2026-12-07)
+The app used to sell trucks / cars / buses for 60% of the price (economy_data `truck_refund: 0.6`).
+WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against the saves read-only:
+- ETS2 MaeLing: Mercedes New Actros GigaSpace 182,215, paint 3,510 -> "sell for EUR 178,705";
+  Volvo 9700 DD 4.0m bus 481,310, paint 6,600 -> card "Current value EUR 474,710";
+  Wooden Floor Flatbed 30,700, paint 2,600 -> "sell for EUR 28,100".
+- ATS testing001: Kenworth T680 76" Sleeper 166,295, paint 4,500 -> "sell for $161,795";
+  Ford F150 2023 75,450, paint 4,400 -> card "Current value $71,050"; Flatbed 30,700 -> $28,100.
+- So: sale value = price - paint, the same rule as trailers (trailer_value), both games, all four kinds.
+  The card's "Current value" is the sale value. `truck_refund: 0.6` is the ETS2 part-swap share only
+  (renamed SELL_REFUND -> PART_REFUND; SWAP_REFUND uses it).
+- Code: fleet.sell_value: trailers -> trailer_value; others -> (price - paint) x (1 - km / 1,250,000).
+  The km loss for trucks / cars / buses is ASSUMED from trailers, NOT checked; their wear isn't counted.
+  plan_sell: Charge-mode purchases now sell for sell_value too (was 60% of what was paid). Free = 0.
+- Window, CLI and ledger wording updated. Tests: test_sell checks price - paint less km.
+- To check in game: sell value of a truck with km on it (e.g. 150,000 km, no wear), and with wear.

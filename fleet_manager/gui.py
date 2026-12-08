@@ -1847,15 +1847,14 @@ class MainFrame(ttk.Frame):
             lines.append(f"{order.count} {what if order.count > 1 else order.kind} to sell - sale value "
                          f"{money(g, order.total)} " + ("(what the game pays: the price without the paint job, less km "
                                                          "and wear)" if order.kind == "trailer" else
-                                                         f"(the game pays {int(fleet.SELL_REFUND * 100)}% of the price)"))
+                                                         "(what the game pays: the price without the paint job, less km)"))
         free = sum(1 for r in order.record.values() if r == "free")
         paid = sum(1 for r in order.record.values() if r == "paid")
         if free:
             lines.append(f"{free} of them were added FREE with this tool - they sell for {money(g, 0)}.")
         if paid:
             lines.append(f"{paid} were bought with this tool in Charge mode - they sell for "
-                         + ("what the game pays for them." if order.kind == "trailer" else
-                            f"{int(fleet.SELL_REFUND * 100)}% of what you paid."))
+                         "what the game pays for them.")
         if order.skipped:
             why = Counter(r for _, r in order.skipped)
             lines.append("Not sold: " + ", ".join(f"{n} x {r}" if n > 1 else r for r, n in why.items()))

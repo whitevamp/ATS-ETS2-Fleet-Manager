@@ -298,11 +298,13 @@ Change parts on many vehicles at once.
 - **Bulk sell** trucks or trailers. Highlight them by hand, or highlight everything in the
   ticked garages.
 - A clear red warning dialog appears before selling. Cancel is the default button.
-- Sale value is 60% of the vehicle's value, as the game's `truck_refund` works out.
+- Sale value is what the game pays: the vehicle's price without its paint job (checked in
+  both games). Trailers also lose value with km and wear. For trucks the km loss is assumed
+  to work like trailers' and has not been checked in game.
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
-  can't be turned into money. Anything bought in Charge mode sells for 60% of what you
-  actually paid.
+  can't be turned into money. Anything bought in Charge mode sells for what the game pays
+  for it.
 - Drivers of sold trucks stay hired, idle in their garage.
 
 ### Cars & buses
@@ -314,8 +316,8 @@ Change parts on many vehicles at once.
   save, or from the save loaded on *Copy from save*. Each copy gets its own plate, with the
   same mod check as other copies.
 - Prices are the sum of the parts, the same figure the game charges (checked in game).
-- **Sell** them (60% of the price, as for trucks, not checked in game yet). The car or bus
-  parked on the map is never sold.
+- **Sell** them for what the game pays: the price without the paint job (checked in game).
+  The car or bus parked on the map is never sold.
 - **Change their parts** on the *Swap parts* tab (choose Cars / Buses there).
 
 ### Drivers
@@ -436,6 +438,10 @@ Things I learned about the two games while working on this app:
   485 gives "Refunds -$37,950"; ETS2 OM 471 350 (€17,040) → OM 473 425 gives
   "Refunds -€10,224".
 - **Paint is never refunded.** In both games a new paint job costs its full price.
+- **Selling only loses the paint.** A new truck, trailer, car or bus sells for its price
+  minus the paint job, in both games: a Kenworth T680 at $166,295 with a $4,500 paint sells
+  for $161,795. The game files have a `truck_refund: 0.6`, but that is the ETS2 part-swap
+  share, not the sale price.
 - **A vehicle's price is the sum of its parts.** Buying a truck, car or bus takes exactly
   the total of its parts' prices.
 - **Extra cars and buses wait at the garage.** You can own many, but only one car (ATS)
