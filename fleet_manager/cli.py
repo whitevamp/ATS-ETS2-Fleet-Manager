@@ -160,19 +160,24 @@ def pick_trailers(save):
             print(f"  {len(picked)} kind(s): " + ", ".join(vehicle_name(save, x) for x in picked[:6])
                   + (" ..." if len(picked) > 6 else ""))
             return picked
-        idx, ok = [], True
-        for tok in s.replace(",", " ").split():
-            if "-" in tok and all(x.isdigit() for x in tok.split("-", 1)):
-                a, b = map(int, tok.split("-", 1))
-                idx += list(range(min(a, b), max(a, b) + 1))
-            elif tok.isdigit():
-                idx.append(int(tok))
-            else:
-                ok = False
-        idx = [i for i in dict.fromkeys(idx) if 1 <= i <= len(ts)]
-        if ok and idx:
+        idx = parse_numbers(s, len(ts))
+        if idx:
             return [ts[i - 1] for i in idx]
         print("  Not understood.")
+
+
+def parse_numbers(s, n):
+    """'1,3 5-7' -> [1, 3, 5, 6, 7] (1..n, no repeats); [] when anything is not understood."""
+    idx = []
+    for tok in s.replace(",", " ").split():
+        if "-" in tok and all(x.isdigit() for x in tok.split("-", 1)):
+            a, b = map(int, tok.split("-", 1))
+            idx += list(range(min(a, b), max(a, b) + 1))
+        elif tok.isdigit():
+            idx.append(int(tok))
+        else:
+            return []
+    return [i for i in dict.fromkeys(idx) if 1 <= i <= n]
 
 
 def show_order(save, order, cities):
@@ -405,8 +410,8 @@ def buy_used_trailers(save, state):
     confirm_and_apply(save, state, order, f"used {o.model} trailers")
 
 
-def copy_from_save(save, state):
-    print("\n  Copy a truck or trailer from another save of the same game (another profile or slot).")
+def pick_other_save(save):
+    """Another save of the same game: from the profiles or a typed folder. None = cancel."""
     src_path = None
     profiles = storage.find_profiles(save.game)
     if profiles and ask_yes("Pick the save from your profiles? (No = type a folder)", True):
@@ -419,15 +424,22 @@ def copy_from_save(save, state):
     else:
         s = ask("Save folder (or game.sii)").strip('"')
         if not s:
-            return
+            return None
         src_path = Path(s)
     if Path(src_path).resolve() == Path(save.slot_dir).resolve():
-        print("  That is the save you have open - use [1] / [2] to copy inside it.")
-        return
+        print("  That is the save you have open - copy inside it from the menu instead.")
+        return None
     try:
-        src = SaveGame(src_path, save.game, tool=save.tool)
+        return SaveGame(src_path, save.game, tool=save.tool)
     except Exception as e:  # a broken / foreign file: say so and go back to the menu
         print(f"  Could not open it: {e}")
+        return None
+
+
+def copy_from_save(save, state):
+    print("\n  Copy a truck or trailer from another save of the same game (another profile or slot).")
+    src = pick_other_save(save)
+    if src is None:
         return
     kind = "truck" if ask("Copy [T]rucks or t[R]ailers", "t").lower().startswith("t") else "trailer"
     picked = [pick_template(src, kind)] if kind == "truck" else pick_trailers(src)
@@ -497,13 +509,17 @@ def choose_vehicles(save, kind):
         print("  Not understood.")
 
 
-def swap_parts(save, state):
-    kind = "truck" if ask("Change [T]rucks or t[R]ailers", "t").lower().startswith("t") else "trailer"
-    units = choose_vehicles(save, kind)
+def swap_parts(save, state, kind=None, units=None):
+    """Swap one part on trucks / trailers (asks which), or on the given cars / buses (kind car / bus)."""
+    if kind is None:
+        kind = "truck" if ask("Change [T]rucks or t[R]ailers", "t").lower().startswith("t") else "trailer"
+        units = choose_vehicles(save, kind)
     if not units:
         return
     print(f"  {len(units)} {kind}(s) picked.")
-    slot, name = pick("Part to change", list(fleet.swap_slots(kind)), lambda s: s[1])
+    slots = fleet.motor_swap_slots(save, units) if kind in fleet.MOTOR_LISTS else list(fleet.swap_slots(kind))
+    slot, name = pick("Part to change", slots, lambda s: s[1])
+    name = name.split(" (")[0]
     axle = which = None
     if kind == "trailer" and slot != fleet.BODY_SLOT:
         names = fleet.unit_names(save, units)
@@ -523,7 +539,7 @@ def swap_parts(save, state):
         label = lambda kv: (f"{fleet.part_name(save.game, kv[0])}   {money(save, fleet.part_price(save.game, kv[0]))}"
                             f"   (fits {kv[1]} of {len(units)})")
     if not opts:
-        print(f"  No {name.lower()} can be changed on these {kind}s.")
+        print(f"  No {name.lower()} can be changed on these {fleet.plural(kind)}.")
         return
     new = pick(f"New {name.lower()}", opts, label)[0]
     if slot == fleet.BODY_SLOT:
@@ -551,7 +567,7 @@ def swap_parts(save, state):
     if charge:
         t = order.total
         print(f"  Money: {'costs ' + money(save, t) if t >= 0 else 'gives ' + money(save, -t) + ' back'} "
-              f"(new parts' price minus {int(fleet.SELL_REFUND * 100)}% of the old ones'; paint gets nothing back)"
+              f"(new parts' price minus {int(fleet.swap_share(save.game) * 100)}% of the old ones'; paint gets nothing back)"
               f"   Bank {money(save, save.money)} -> {money(save, save.money - t)}")
         if t > save.money:
             print("  Not enough money in the bank for this.")
@@ -562,7 +578,7 @@ def swap_parts(save, state):
         return
     fleet.apply_swap(save, order, charge=charge)
     paid = (f" (paid {money(save, order.total)})" if order.total >= 0 else f" (+{money(save, -order.total)})") if charge else ""
-    state["changes"].append(f"{name.lower()} -> {new_name} on {order.count} {kind}s{paid}")
+    state["changes"].append(f"{name.lower()} -> {new_name} on {order.count} {fleet.plural(kind)}{paid}")
     print("  Done (in memory). Use W to write the save.")
 
 
@@ -591,6 +607,90 @@ def sell(save, state):
     fleet.apply_sell(save, order, charge=charge)
     state["changes"].append(f"sold {order.count} {kind}s" + (f" (+{money(save, order.total)})" if charge else ""))
     print("  Done (in memory). Use W to write the save.")
+
+
+def list_motors(save, here=True):
+    """Print the save's cars / buses, numbered. Returns [(unit, kind)]."""
+    ms = fleet.owned_motors(save)
+    if not ms:
+        return ms
+    print(f"  {'#':>4}  {'type':<5}{'vehicle':<38}{'price':>14}  {'plate':<12}")
+    for i, (u, k) in enumerate(ms, 1):
+        status = fleet.motor_status(save, u) if here else ""
+        from .savegame import _plate_text
+        print(f"  {i:>4}  {k:<5}{fleet.truck_name(save, u)[:37]:<38}{money(save, save.price(u)):>14}  "
+              f"{_plate_text(save.doc[u].get('license_plate')):<12}{'   <- ' + status if status else ''}")
+    return ms
+
+
+def pick_motors(save, ms, what):
+    """Numbers / ranges from the list -> [unit] of one kind ([] = cancel)."""
+    while True:
+        s = ask(f"Which to {what} (numbers, 1,3-5)", "q").lower()
+        if s in ("q", "0", ""):
+            return []
+        idx = parse_numbers(s, len(ms))
+        picked = [ms[i - 1] for i in idx]
+        if picked and len({k for _, k in picked}) == 1:
+            return [u for u, _ in picked]
+        print("  Not understood." if not picked else "  Pick cars or buses, not both at once.")
+
+
+def motors_menu(save, state):
+    print("\n  Your cars (ATS) and buses (ETS2). They have no garage slot: new ones wait at the car /"
+          "\n  coach garage in the game, where you pick which one to drive.")
+    ms = list_motors(save)
+    if not ms:
+        print("  This save has no cars or buses. Buy one in the game first (or copy one from another save).")
+    act = ask("[C] copy   [F] copy from another save   [P] change parts   [S] sell   [Q] back", "q").lower()[:1]
+    if act == "p" and ms:
+        units = pick_motors(save, ms, "change parts on")
+        if units:
+            swap_parts(save, state, fleet.motor_kind(save, units[0]), units)
+    elif act in ("c", "f"):
+        src = save
+        if act == "f":
+            src = pick_other_save(save)
+            if src is None:
+                return
+            print()
+            ms = list_motors(src, here=False)
+            if not ms:
+                print("  That save has no cars or buses.")
+                return
+        elif not ms:
+            return
+        units = pick_motors(src, ms, "copy")
+        if not units:
+            return
+        n = ask_int("Copies of each", 1, 50, 1)
+        order = fleet.plan_motor(save, units, n, source=None if src is save else src)
+        what = fleet.plural(order.kind)
+        print(f"\n  Order: {order.count} {what if order.count != 1 else order.kind} - "
+              + ", ".join(f"{fleet.truck_name(src, u)} ({money(save, p)})" for u, p in order.items)
+              + (f", {n} of each" if n > 1 else "") + f" - value {money(save, order.total)}")
+        label = what + (" (from another save)" if src is not save else "")
+        confirm_and_apply(save, state, order, label)
+    elif act == "s" and ms:
+        units = pick_motors(save, ms, "sell")
+        if not units:
+            return
+        order = fleet.plan_sell(save, fleet.motor_kind(save, units[0]), units)
+        what = fleet.plural(order.kind) if order.count != 1 else order.kind
+        if order.count:
+            print(f"\n  {order.count} {what} to sell - sale value {money(save, order.total)} "
+                  f"(the game pays {int(fleet.SELL_REFUND * 100)}% of the price)")
+        if order.skipped:
+            print("  Not sold: " + ", ".join(r for _, r in order.skipped))
+        if not order.count:
+            return
+        charge = state.get("charge", False)
+        print(f"  Money: {'Charge - ' + money(save, order.total) + ' goes to the bank' if charge else 'Free - bank not changed'}")
+        if not ask_yes(f"Sell {order.count} {what}? They are deleted from the save when you write it"):
+            return
+        fleet.apply_sell(save, order, charge=charge)
+        state["changes"].append(f"sold {order.count} {what}" + (f" (+{money(save, order.total)})" if charge else ""))
+        print("  Done (in memory). Use W to write the save.")
 
 
 def drivers_menu(save, state):
@@ -850,7 +950,8 @@ def main(argv=None):
         pending = f"  ({len(state['changes'])} unsaved change(s))" if state["changes"] else ""
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
-              f"[7] Swap parts   [8] Sell   [9] Drivers   [O] Mods list   [U] Unlock dealers   [A] Unlock agencies\n"
+              f"[7] Swap parts   [8] Sell   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
+              f"[A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
         if c == "m":
@@ -872,6 +973,8 @@ def main(argv=None):
             sell(save, state)
         elif c == "9":
             drivers_menu(save, state)
+        elif c == "v":
+            motors_menu(save, state)
         elif c == "o":
             show_mods(save)
         elif c == "b":

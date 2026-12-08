@@ -67,6 +67,7 @@ how to set it up and use it.
 - [Updating the game data after a game or DLC update](#updating-the-game-data-after-a-game-or-dlc-update)
 - [Files the app creates](#files-the-app-creates)
 - [Running the tests](#running-the-tests)
+- [Fun facts about ATS and ETS2](#fun-facts-about-ats-and-ets2)
 - [Reporting bugs](#reporting-bugs)
 - [Credits](#credits)
 
@@ -114,7 +115,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -246,7 +247,7 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   - DLC can't be switched on by the app. It warns you instead.
 - Garage buying and driver hiring work as on the buy tabs.
 
-### Swap parts (customise trucks and trailers in bulk)
+### Swap parts (customise trucks, trailers, cars and buses in bulk)
 
 Change parts on many vehicles at once.
 
@@ -257,12 +258,16 @@ Change parts on many vehicles at once.
   - **body**: for example, turn reefers into curtainsiders, with matching trailer data
   - tyres and other wheel parts, per axle
   - steering axles
+- **Cars** (ATS) and **buses** (ETS2): engine, gearbox, headlights, interior, paint job,
+  and wheel parts per axle. Buses list steering-axle and drive-axle wheels apart. Cars of
+  different models can have different wheel parts; those show with the model names.
 - The **Which trailer** box picks which unit of a double, B-double or HCT set to change.
 - **Only parts the game allows.** The list uses the game's own rules for which parts fit
   which truck or trailer.
 - **Only DLC your save owns.** Parts from DLC the save doesn't have aren't offered.
 - **Prices match the game's shops**, checked in game. You pay the new part's price minus
-  the refund for the old one.
+  the refund for the old one. In ETS2 the refund is 60% of the old part's price; in ATS it
+  is the full price. Paint gets nothing back in either game.
   - Paint on a trailer set is charged per unit, as in the game: a double costs 2× and an
     HCT 3×.
   - A body swap is priced as the game's trailer shop prices it, extras included. It was
@@ -299,6 +304,19 @@ Change parts on many vehicles at once.
   can't be turned into money. Anything bought in Charge mode sells for 60% of what you
   actually paid.
 - Drivers of sold trucks stay hired, idle in their garage.
+
+### Cars & buses
+
+- Your **cars** (ATS) and **buses** (ETS2), bought at the car / coach garage in the game.
+  They have no garage slot or driver: the extra ones wait at that garage, where you pick
+  which one to drive.
+- **Copy** them: highlight one or several and choose how many copies of each. From this
+  save, or from the save loaded on *Copy from save*. Each copy gets its own plate, with the
+  same mod check as other copies.
+- Prices are the sum of the parts, the same figure the game charges (checked in game).
+- **Sell** them (60% of the price, as for trucks, not checked in game yet). The car or bus
+  parked on the map is never sold.
+- **Change their parts** on the *Swap parts* tab (choose Cars / Buses there).
 
 ### Drivers
 
@@ -405,6 +423,25 @@ real profiles.
 The test saves are **not included in the repo**: they are copies of my own saves. The tests
 expect them in `test_saves\` and in a `scripting_folder` next to the app folder, so they
 only run on my PC for now. The app itself doesn't need them.
+
+---
+
+## Fun facts about ATS and ETS2
+
+Things I learned about the two games while working on this app:
+
+- **Swapping parts costs more in ETS2.** In the truck shop's configurator, ETS2 gives
+  back only 60% of the old engine's, gearbox's, tyres' or rims' price: a 40% "used" cut.
+  ATS gives back the full price. Example: ATS Cummins X12 350 ($37,950) → Paccar MX-13
+  485 gives "Refunds -$37,950"; ETS2 OM 471 350 (€17,040) → OM 473 425 gives
+  "Refunds -€10,224".
+- **Paint is never refunded.** In both games a new paint job costs its full price.
+- **A vehicle's price is the sum of its parts.** Buying a truck, car or bus takes exactly
+  the total of its parts' prices.
+- **Extra cars and buses wait at the garage.** You can own many, but only one car (ATS)
+  or bus (ETS2) is parked on the map at a time; the rest wait at the car or coach garage.
+- **Dealer trucks bought as they are have no saved part prices.** The game fills them in
+  once you change something in the configurator.
 
 ---
 

@@ -146,7 +146,7 @@ def read_agencies(game):
 # r_nuts, a_cover, ..., t_wheel, trailer_wheel/*). Add-on hookups (lights/horns placed on model
 # slots the defs don't describe) are left out.
 COMPAT_VEHICLES = ("truck", "bus", "car", "trailer_owned")
-COMPAT_WHEELS = re.compile(r"^([abfr]_(cover|disc|hub|nuts|rim|tire|wheel)|t_wheel|trailer_wheel)$")
+COMPAT_WHEELS = re.compile(r"^([abfpqrxy]_(cover|disc|hub|nuts|rim|tire|wheel)|t_wheel|trailer_wheel)$")
 UNIT = re.compile(r"^\s*accessory_\w*data\s*:\s*([\w.]+)", re.M)
 SUITABLE = re.compile(r'^\s*suitable_for\[\]\s*:\s*"([^"]*)"', re.M)
 CONFLICT = re.compile(r'^\s*conflict_with\[\]\s*:\s*"([^"]*)"', re.M)
@@ -174,7 +174,7 @@ def read_def(f, src, depth=0):
 
 
 NAMED_PARTS = re.compile(r"/(engine|transmission|cabin|chassis|head_light|interior|paint_job|body|"
-                         r"[abfr]_(cover|disc|hub|nuts|rim|tire|wheel)|t_wheel|trailer_owned/[^/]+/accessory/\w+)/")
+                         r"[abfpqrxy]_(cover|disc|hub|nuts|rim|tire|wheel)|t_wheel|trailer_owned/[^/]+/accessory/\w+)/")
 DLC_ID = re.compile(r"^\s*id\s*:\s*(\w+)", re.M)
 
 

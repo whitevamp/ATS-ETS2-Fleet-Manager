@@ -158,7 +158,7 @@ class Cloner:
 # ------------------------------------------------------------------------------- planning
 @dataclass
 class Order:
-    kind: str                       # "truck" or "trailer"
+    kind: str                       # "truck", "trailer", "car" or "bus"
     template: str                   # unit name
     unit_price: int
     # truck: list of (garage name, slot index); trailer: list of garage names (one per copy)
@@ -301,6 +301,60 @@ def plan_trailers(save, template, garages, per_garage, buy=False, source=None, o
     return order
 
 
+# ------------------------------------------------------------------------------- cars and buses
+# The player's cars (ATS) and buses (ETS2) are `vehicle` units like trucks (license_plate_type
+# car / bus) listed in player.cars[] / player.buses[] - not in any garage, no driver, no log.
+# Only one of each is parked on the map: player.my_vehicles[1] (bus) / [2] (car) names it with
+# its position; the others wait at the car / coach garage. Buying one in the game adds only the
+# vehicle (+ its parts, a new plate) to the list and takes the sum of its parts' prices.
+MOTOR_LISTS = {"car": "cars", "bus": "buses"}
+
+
+def plural(kind):
+    """'trucks', 'trailers', 'cars', 'buses'."""
+    return MOTOR_LISTS.get(kind) or f"{kind}s"
+
+
+def motor_kind(save, unit):
+    """'car' or 'bus' for one of the player's cars / buses, else None."""
+    pl = save.player
+    for kind, key in MOTOR_LISTS.items():
+        if unit in pl.get_array(key):
+            return kind
+    return None
+
+
+def owned_motors(save, kind=None):
+    """[(unit, 'car' / 'bus')] the player owns, cars first."""
+    return [(u, k) for k, key in MOTOR_LISTS.items() if kind in (None, k)
+            for u in save.player.get_array(key) if u in save.doc]
+
+
+def motor_status(save, unit):
+    """'parked on the map' for the car / bus the game has placed in the world (my_vehicles),
+    'in use' for the one being driven, else ''."""
+    own, used = save._own_and_used()
+    return "in use" if unit in used else "parked on the map" if unit in own else ""
+
+
+def plan_motor(save, units, copies=1, source=None):
+    """`copies` of each of `units` (cars and/or buses of one kind, from this save or `source`),
+    added to player.cars / buses. Returns an Order (kind 'car' / 'bus'): placements holds one None
+    per round of copies, items the units with their prices."""
+    src = source or save
+    units = list(dict.fromkeys(units))
+    kinds = {motor_kind(src, u) for u in units}
+    if not units or None in kinds or len(kinds) != 1:
+        raise ValueError("pick cars or buses (one kind) the save owns")
+    items = [(u, src.price(u)) for u in units]
+    order = Order(kinds.pop(), items[0][0], items[0][1])
+    if len(items) > 1:
+        order.set_items = items
+    order.source = source
+    order.placements = [None] * max(0, int(copies))
+    return order
+
+
 # ------------------------------------------------------------------------------- applying
 def _own_as_large(doc, gname):
     u = doc[gname]
@@ -373,6 +427,17 @@ def apply(save, order, cloner=None, charge=False):
         pl.set_array("truck_profit_logs", logs)
         if order.drivers:  # paid with the order's grand_total below
             apply_drivers(save, order.drivers, charge=False)
+    elif order.kind in MOTOR_LISTS:
+        # cars / buses: only the player's list - no garage, driver or log (see plan_motor)
+        key = MOTOR_LISTS[order.kind]
+        lst = pl.get_array(key)
+        for _ in order.placements:
+            for template, price in order.items:
+                new = cloner.clone(template, source=order.source)
+                ledger.note_bought(save, new, order.kind, charge, price)
+                lst.append(new)
+                made.append(new)
+        pl.set_array(key, lst)
     else:
         trailers, logs = pl.get_array("trailers"), pl.get_array("trailer_utilization_logs")
         defs = pl.get_array("trailer_defs")
@@ -625,7 +690,7 @@ SELL_REFUND = 0.6
 
 @dataclass
 class SellOrder:
-    kind: str                                    # "truck" or "trailer"
+    kind: str                                    # "truck", "trailer", "car" or "bus"
     units: list = field(default_factory=list)    # [(unit, sale value)]
     # unit -> "free" (added by this tool in Free mode: sells for 0) / "paid" (Charge mode: 60% of
     # what was paid); not listed = bought in the game, 60% of its price
@@ -654,7 +719,7 @@ def plan_sell(save, kind, units):
     """Which of `units` can be sold and for how much. The player's own truck/trailer and the
     one in use are never sold (the game won't let you either)."""
     own, used = save._own_and_used()
-    key = "trucks" if kind == "truck" else "trailers"
+    key = MOTOR_LISTS.get(kind) or ("trucks" if kind == "truck" else "trailers")
     owned = set(save.player.get_array(key))
     order = SellOrder(kind)
     bought = ledger.lookup(save)
@@ -666,6 +731,8 @@ def plan_sell(save, kind, units):
     for u in dict.fromkeys(units):
         if u not in owned or u not in save.doc:
             order.skipped.append((u, "not in your fleet"))
+        elif u in own and kind in MOTOR_LISTS:
+            order.skipped.append((u, f"the {kind} parked on the map"))
         elif u in own:
             order.skipped.append((u, f"your own {kind}"))
         elif u in used:
@@ -714,14 +781,17 @@ def apply_sell(save, order, charge=False):
     for u in sold:
         ledger.note_sold(save, ledger.plate_of(save, u))
     list_key, log_key = (("trucks", "truck_profit_logs") if order.kind == "truck"
+                         else (MOTOR_LISTS[order.kind], None) if order.kind in MOTOR_LISTS
                          else ("trailers", "trailer_utilization_logs"))
-    lst, logs = pl.get_array(list_key), pl.get_array(log_key)
+    lst = pl.get_array(list_key)
+    logs = pl.get_array(log_key) if log_key else []
     keep = [i for i, x in enumerate(lst) if x not in gone]
     dropped_logs = [logs[i] for i, x in enumerate(lst) if x in gone and i < len(logs)]
     pl.set_array(list_key, [lst[i] for i in keep])
-    pl.set_array(log_key, [logs[i] for i in keep if i < len(logs)])
+    if log_key:
+        pl.set_array(log_key, [logs[i] for i in keep if i < len(logs)])
     slot_key = "vehicles" if order.kind == "truck" else "trailers"
-    for g in save.economy.get_array("garages"):
+    for g in (save.economy.get_array("garages") if order.kind not in MOTOR_LISTS else []):
         gu = doc[g]
         arr = gu.get_array(slot_key)
         if any(x in gone for x in arr):
@@ -1224,6 +1294,13 @@ def validate(save):
         missing = set(seen[kind]) - set(lst)
         if missing:
             problems.append(f"{len(missing)} garage {kind}(s) missing from player.{key}")
+    for key in MOTOR_LISTS.values():
+        lst = pl.get_array(key)
+        if len(set(lst)) != len(lst):
+            problems.append(f"player.{key} contains duplicates")
+        bad = [x for x in lst if x not in doc.units or doc[x].type != "vehicle"]
+        if bad:
+            problems.append(f"player.{key} names {len(bad)} unit(s) that are not vehicles, e.g. {bad[0]}")
     hired = set(pl.get_array("drivers"))
     for key in ("driver_pool", "drivers_offer"):
         both = hired & set(eco.get_array(key))
@@ -1819,8 +1896,8 @@ def swap_breaks(save, truck, old, new):
 # that fit with nothing else changing are allowed (part_choices strict). Parts an engine brings
 # along (its badge, via `overrides[]` in the defs) are switched with it; every truck in the test
 # saves carries its parts' overrides, so the slot to switch is always there.
-# Charge mode cost = new parts' prices - 60% of the old parts' prices (refund, or the price list
-# when 0) - the game's truck shop, checked in ETS2: D17A780 EUR 25,560 -> D13S420A EUR 11,700 shows
+# Charge mode cost = new parts' prices - 60% (ETS2) / 100% (ATS, see SWAP_REFUND) of the old parts'
+# prices (refund, or the price list when 0) - the game's truck shop, checked in ETS2: D17A780 EUR 25,560 -> D13S420A EUR 11,700 shows
 # "Refunds -15,336, Total -3,636"; AT2812G 10,000 -> AT2812G R 16,000: "Refunds -6,000, Total 10,000".
 # The 60% is economy_data truck_refund (SELL_REFUND), the same as selling a truck. Tyres too
 # (Trailmaster 1,430 -> Elemental 1,625: "Refunds -858, Total 767"). Paint jobs give nothing back:
@@ -1847,9 +1924,70 @@ TRAILER_SWAP_SLOTS = (
 )
 
 
+# Cars (ATS) and buses (ETS2): the same parts as a truck's, but no cabin / chassis swaps (each model
+# has one), and their own wheel folders: a bus has a_ wheel parts on its steering axles and b_ on the
+# others (the drive axle); a car has one letter for all its wheels (F150 / Bronco x_, Mustang 67 p_;
+# q_ / y_ for other models), one unit per axle (offset 0 = front, 2 = rear) like trucks.
+MOTOR_SWAP_SLOTS = (
+    ("engine", "Engine"), ("transmission", "Gearbox"), ("head_light", "Headlights"),
+    ("interior", "Interior"), ("paint_job", "Paint job"),
+)
+_WHEEL_WORDS = (("tire", "tyres"), ("rim", "rims"), ("disc", "rims"), ("wheel", "wheels"),
+                ("hub", "hubs"), ("nuts", "wheel nuts"), ("cover", "hub covers"))
+_MOTOR_AXLES = {"a": "Steering axle ", "b": "Drive axle "}
+
+
+def motor_wheel_label(slot):
+    """'Steering axle tyres' (bus a_tire), 'Drive axle rims' (bus b_disc), 'Tyres' (car x_tire)."""
+    side, part = slot.split("_", 1)
+    word = dict(_WHEEL_WORDS).get(part, part)
+    return _MOTOR_AXLES[side] + word if side in _MOTOR_AXLES else word.capitalize()
+
+
+def motor_swap_slots(save, units):
+    """[(slot, name)] the Swap parts tab offers for these cars / buses: the fixed slots, then the
+    wheel slots they have. Cars of models with different wheel letters (Mustang p_, F150 x_) get one
+    entry each, named with the models ('Rims (Ford Mustang 1967 Fastback)')."""
+    have, models = set(), {}
+    for u in units:
+        if u in save.doc:
+            for s in _unit_slots(save, u):
+                have.add(s)
+                if is_wheel_slot(s):
+                    models.setdefault(s, set()).add(truck_name(save, u))
+    out = [(s, n) for s, n in MOTOR_SWAP_SLOTS if s in have]
+    wheels = sorted((s for s in have if is_wheel_slot(s)),
+                    key=lambda s: (s[0] not in _MOTOR_AXLES, s[0],
+                                   [w for w, _ in _WHEEL_WORDS].index(s.split("_", 1)[1])))
+    names = [motor_wheel_label(s) for s in wheels]
+    for s, n in zip(wheels, names):
+        if names.count(n) > 1:
+            n += " (" + ", ".join(sorted(models[s])) + ")"
+        out.append((s, n))
+    return out
+
+
+def slot_label(slot, kind="truck"):
+    """The name the Swap parts tab gives a slot ('Front tyres', 'Steering axle tyres', 'Body')."""
+    names = dict(TRAILER_SWAP_SLOTS) if kind == "trailer" else _SLOT_NAMES
+    if slot in names:
+        return names[slot]
+    return motor_wheel_label(slot) if is_wheel_slot(slot) else slot
+
+
 def swap_slots(kind="truck"):
-    """[(slot, name)] the Swap parts tab offers for trucks or trailers."""
+    """[(slot, name)] the Swap parts tab offers for trucks or trailers (cars / buses: the fixed
+    ones - their wheel slots depend on the vehicles, see motor_swap_slots)."""
+    if kind in MOTOR_LISTS:
+        return MOTOR_SWAP_SLOTS
     return TRAILER_SWAP_SLOTS if kind == "trailer" else SWAP_SLOTS
+
+
+def vehicle_word(save, unit):
+    """'truck', 'trailer', 'car' or 'bus'."""
+    if save.doc[unit].type == "trailer":
+        return "trailer"
+    return motor_kind(save, unit) or "truck"
 
 
 def vehicle_units(save, vehicle):
@@ -1914,7 +2052,7 @@ def part_price(game, path):
 
 def is_wheel_slot(slot):
     """Tyres, rims, wheels, hubs, nuts, hub covers: one set of units per axle."""
-    return re.match(r"^[abfr]_(cover|disc|hub|nuts|rim|tire|wheel)$", slot or "") is not None
+    return re.match(r"^[abfpqrxy]_(cover|disc|hub|nuts|rim|tire|wheel)$", slot or "") is not None
 
 
 def truck_slots(save, truck, axle=None, which=None):
@@ -1937,7 +2075,7 @@ def _unit_slots(save, unit, axle=None):
         if a in doc:
             u = doc[a]
             s = part_slot(u.get("data_path", "").strip('"'))
-            if s in _SLOT_NAMES:
+            if s in _SLOT_NAMES or is_wheel_slot(s):
                 if axle is not None and is_wheel_slot(s) and u.get("offset", "0") != axle:
                     continue
                 out.setdefault(s, []).append(a)
@@ -1951,6 +2089,10 @@ def axle_label(slot, axle, trailer=False):
         n = int(axle) // 2 + 1
     except ValueError:
         n = axle
+    if slot[:1] in "pqxy":  # a car: one wheel letter for both axles
+        return {1: "Front axle", 2: "Rear axle"}.get(n, f"Axle {n}")
+    if slot[:1] in _MOTOR_AXLES:  # a bus: a_ = steering axles, b_ = drive axle(s)
+        return f"{_MOTOR_AXLES[slot[0]]}{n}"
     if trailer and slot.startswith("r_"):
         return f"Axle {n}"
     return f"{'Front' if slot.startswith('f_') else 'Rear' if slot.startswith('r_') else 'Extra'} axle {n}"
@@ -2064,14 +2206,13 @@ def _unit_verdict(save, truck, slot, new, choices=None, axle=None):
     units = _unit_slots(save, truck, axle).get(slot)
     if not units:
         where = f" on {axle_label(slot, axle, trailer).lower()}" if axle is not None else ""
-        names = dict(TRAILER_SWAP_SLOTS) if trailer else _SLOT_NAMES
-        return f"has no {names.get(slot, slot).lower()}{where}", None
+        return f"has no {slot_label(slot, 'trailer' if trailer else 'truck').lower()}{where}", None
     olds = {doc[a].get("data_path", "").strip('"') for a in units}
     if olds == {new}:
         return "already has it", None
     cur = sorted(olds)[0]
     if part_group(cur) != part_group(new):
-        return f"a different {'trailer' if trailer else 'truck'} model", None
+        return f"a different {vehicle_word(save, truck)} model", None
     if new not in (part_choices(save, truck, cur) if choices is None else choices):
         if part_dlc(save.game, new) and part_dlc(save.game, new) not in save_dlcs(save):
             return f"needs DLC {part_dlc(save.game, new)}", None
@@ -2102,11 +2243,23 @@ def _save_vector(text):
     return "(" + ", ".join(out) + ")"
 
 
+# What the shop pays back for a part taken off, by game (checked in game by the user, 2026-12-07):
+# ETS2 60% (engines, gearboxes, tyres, rims, bus gearbox), ATS 100% (truck engine $37,950 ->
+# "Refunds -37,950", gearbox, tyres, rims, car interior / rims). Paint: nothing back in both.
+SWAP_REFUND = {"ATS": 1.0, "ETS2": SELL_REFUND}
+
+
+def swap_share(game):
+    """Share of an old part's price the game's shop pays back on a swap (ATS 1.0, ETS2 0.6)."""
+    return SWAP_REFUND.get(game, SELL_REFUND)
+
+
 def swap_refund(save, acc):
-    """What the game's truck shop pays back for a part taken off: 60% of its price, none for paint."""
+    """What the game's shop pays back for a part taken off: ETS2 60% of its price, ATS all of it;
+    none for paint."""
     if save.doc[acc].type == PAINT_TYPE:
         return 0
-    return round(_part_price(save, acc) * SELL_REFUND)
+    return round(_part_price(save, acc) * swap_share(save.game))
 
 
 @dataclass
@@ -2426,7 +2579,7 @@ def body_options(save, trailers):
 
 def plan_body_swap(save, trailers, key):
     """SwapOrder for putting body set `key` ('scs.box|curtain') on these trailer sets. changes =
-    {trailer: plan} (see _body_verdict); cost per set = new parts' prices - 60% of the old ones'
+    {trailer: plan} (see _body_verdict); cost per set = new parts' prices - swap_share (ETS2 60%, ATS 100%) of the old ones'
     (bodies and extras alike, as the trailer shop does for other parts); extras added cost their
     price, extras taken off pay 60% back. region_out = sets that would then be parked outside the
     countries the new trailer definition allows."""
@@ -2462,7 +2615,7 @@ def plan_body_swap(save, trailers, key):
                     p = doc[a].get("data_path", "").strip('"')
                     if p in change:
                         new = change[p]
-                        cost += (part_price(save.game, new) if new else 0) - round(_part_price(save, a) * SELL_REFUND)
+                        cost += (part_price(save.game, new) if new else 0) - swap_refund(save, a)
             cost += sum(part_price(save.game, p) for p in add)
         order.changes[t] = plan
         order.trucks.append((t, cost))
@@ -2591,7 +2744,7 @@ def _apply_body(save, order, charge):
 # - an axle the new chassis adds gets copies of that side's last axle's wheel parts (W900 8x6: the
 #   third rear axle got the same tyre / wheel / hub / nuts); an axle it loses has its wheel parts taken
 #   off (FH 8x4 -> 6x2: the second front axle's f_ parts). wheels_wear[] is left alone (as the game).
-# Money as the truck shop: new parts' price, minus 60% of the old ones' (paint nothing) - assumed from
+# Money as the truck shop: new parts' price, minus swap_share (ETS2 60%, ATS 100%) of the old ones' (paint nothing) - assumed from
 # the other part swaps; the configurator showed new totals = the sum of the new parts' prices.
 CAB_SLOTS = ("cabin", "chassis")
 _FIXED_TYPES = ("vehicle_accessory", PAINT_TYPE)  # a slot the truck can't be without (interior, paint)

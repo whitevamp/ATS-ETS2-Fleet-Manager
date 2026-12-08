@@ -498,6 +498,7 @@ class MainFrame(ttk.Frame):
         nb.add(self.build_copy_tab(nb), text="  Copy from save  ")
         nb.add(self.build_swap_tab(nb), text="  Swap parts  ")
         nb.add(self.build_sell_tab(nb), text="  Sell  ")
+        nb.add(self.build_motor_tab(nb), text="  Cars & buses  ")
         nb.add(self.build_driver_tab(nb), text="  Drivers  ")
         nb.add(self.build_unlock_tab(nb), text="  Unlocks  ")
         nb.add(self.build_mods_tab(nb), text="  Mods  ")
@@ -1072,6 +1073,7 @@ class MainFrame(ttk.Frame):
         for kind, tv in self.copy_tvs.items():
             tv.sort_col = None
             self.fill_templates(tv, kind)
+        self.fill_motor()
         self.update_previews()
 
     def on_copy_kind(self):
@@ -1293,9 +1295,10 @@ class MainFrame(ttk.Frame):
         row.pack(anchor="w")
         ttk.Label(row, text="1. Change:", style="Head.TLabel").pack(side="left")
         self.sw_kind = tk.StringVar(value="truck")
-        for text, val in (("Trucks", "truck"), ("Trailers", "trailer")):
-            ttk.Radiobutton(row, text=text, value=val, variable=self.sw_kind,
-                            command=self.on_swap_kind).pack(side="left", padx=(8, 4))
+        for text, val in (("Trucks", "truck"), ("Trailers", "trailer"), ("Cars", "motor")):
+            rb = ttk.Radiobutton(row, text=text, value=val, variable=self.sw_kind, command=self.on_swap_kind)
+            rb.pack(side="left", padx=(8, 4))
+        self.sw_motor_radio = rb  # "Cars" (ATS) / "Buses" (ETS2), set when a save loads
         ttk.Label(f, foreground="#666", wraplength=int(620 * S), justify="left",
                   text="Click, Ctrl-click or Shift-click (a group row = every one in it). A double or triple "
                        "trailer is changed on all its coupled trailers. Only parts the game's own rules "
@@ -1308,12 +1311,31 @@ class MainFrame(ttk.Frame):
             self.sw_tvs[kind] = self.template_tree(holder, kind, multi=True, height=6)
             self.sw_tvs[kind].holder = holder
             self.sw_tvs[kind].auto_pick = False  # start with nothing highlighted
+        # cars / buses: a plain list (no garages, no groups)
+        holder = ttk.Frame(box)
+        inner = ttk.Frame(holder)
+        inner.pack(fill="x")
+        cols = ("model", "price", "plate", "status")
+        tv = ttk.Treeview(inner, columns=cols, show="headings", height=6, selectmode="extended")
+        for c, title, w, a in (("model", "Vehicle", 280, "w"), ("price", "Price", 110, "e"),
+                               ("plate", "Plate", 100, "w"), ("status", "", 140, "w")):
+            tv.heading(c, text=title)
+            tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
+        sb = ttk.Scrollbar(inner, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="x", expand=True)
+        sb.pack(side="left", fill="y")
+        tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
+        tv.holder = holder
+        self.sw_motor_tv = tv
+        self.sw_motor_slots = []  # [(slot, name)] for the highlighted cars / buses
         self.sw_tvs["truck"].holder.pack(fill="x")
         self.sw_tv = self.sw_tvs["truck"]
         row = ttk.Frame(f)
         row.pack(anchor="w", pady=(4, 0))
-        ttk.Button(row, text="Highlight all in ticked garages",
-                   command=lambda: self.pick_ticked(self.sw_tv, self.sw_kind.get())).pack(side="left")
+        self.sw_ticked_btn = ttk.Button(row, text="Highlight all in ticked garages",
+                                        command=lambda: self.pick_ticked(self.sw_tv, self.sw_kind.get()))
+        self.sw_ticked_btn.pack(side="left")
         ttk.Button(row, text="Highlight all", command=lambda: self.pick_all(self.sw_tv)).pack(side="left", padx=4)
         ttk.Button(row, text="Clear highlight", command=lambda: self.pick_none(self.sw_tv)).pack(side="left")
         ttk.Label(f, text="2. New part", style="Head.TLabel").pack(anchor="w", pady=(10, 2))
@@ -1321,7 +1343,7 @@ class MainFrame(ttk.Frame):
         row.pack(anchor="w")
         ttk.Label(row, text="Part to change:").pack(side="left")
         self.sw_slot = tk.StringVar(value="Engine")
-        self.sw_slot_box = ttk.Combobox(row, textvariable=self.sw_slot, state="readonly", width=22,
+        self.sw_slot_box = ttk.Combobox(row, textvariable=self.sw_slot, state="readonly", width=30,
                                         values=[t for _, t in fleet.SWAP_SLOTS])
         self.sw_slot_box.pack(side="left", padx=4)
         self.sw_slot_box.bind("<<ComboboxSelected>>", lambda e: self.update_previews())
@@ -1370,23 +1392,54 @@ class MainFrame(ttk.Frame):
 
     def on_swap_kind(self):
         kind = self.sw_kind.get()
-        for tv in self.sw_tvs.values():
+        for tv in list(self.sw_tvs.values()) + [self.sw_motor_tv]:
             tv.holder.pack_forget()
-        self.sw_tv = self.sw_tvs[kind]
+        self.sw_tv = self.sw_motor_tv if kind == "motor" else self.sw_tvs[kind]
         self.sw_tv.holder.pack(fill="x")
-        names = [t for _, t in fleet.swap_slots(kind)]
-        self.sw_slot_box.configure(values=names)
-        if self.sw_slot.get() not in names:
-            self.sw_slot.set(names[0])
-        self.sw_btn.configure(text=f"Swap the part on these {kind}s")
+        self.sw_ticked_btn.state(["disabled"] if kind == "motor" else ["!disabled"])
+        if kind == "motor":
+            self.fill_motor_slots(self.picked_units(self.sw_tv))
+        else:
+            names = [t for _, t in fleet.swap_slots(kind)]
+            self.sw_slot_box.configure(values=names)
+            if self.sw_slot.get() not in names:
+                self.sw_slot.set(names[0])
+        self.sw_btn.configure(text=f"Swap the part on these {self.swap_noun()}")
         self.sw_key = None
         self.update_previews()
 
+    def motor_word(self):
+        """'car' (ATS) or 'bus' (ETS2): what the Cars / Buses choice lists."""
+        kinds = {k for _, k in fleet.owned_motors(self.save)} if self.save else set()
+        if len(kinds) == 1:
+            return kinds.pop()
+        return "car" if self.save is None or self.save.game == "ATS" else "bus"
+
     def swap_noun(self, n=2):
-        return self.sw_kind.get() + ("s" if n != 1 else "")
+        kind = self.sw_kind.get()
+        if kind == "motor":
+            w = self.motor_word()
+            return fleet.plural(w) if n != 1 else w
+        return kind + ("s" if n != 1 else "")
+
+    def fill_motor_slots(self, units):
+        """The parts the highlighted cars / buses have (their wheel parts differ by model)."""
+        if self.save is None:
+            return
+        pick = units or [u for u, _ in fleet.owned_motors(self.save)]
+        self.sw_motor_slots = fleet.motor_swap_slots(self.save, pick) or list(fleet.MOTOR_SWAP_SLOTS)
+        names = [t for _, t in self.sw_motor_slots]
+        self.sw_slot_box.configure(values=names)
+        if self.sw_slot.get() not in names:
+            self.sw_slot.set(names[0])
+
+    def slot_words(self):
+        """The picked part in a sentence: 'front tyres', 'rims' (without a car list's model names)."""
+        return self.sw_slot.get().split(" (")[0].lower()
 
     def swap_slot(self):
-        slots = fleet.swap_slots(self.sw_kind.get())
+        kind = self.sw_kind.get()
+        slots = (self.sw_motor_slots or list(fleet.MOTOR_SWAP_SLOTS)) if kind == "motor" else fleet.swap_slots(kind)
         return next((k for k, t in slots if t == self.sw_slot.get()), slots[0][0])
 
     def swap_which(self):
@@ -1422,6 +1475,8 @@ class MainFrame(ttk.Frame):
 
     def fill_swap_parts(self, trucks):
         """The part list for the highlighted trucks and the chosen slot (made again only when those change)."""
+        if self.sw_kind.get() == "motor" and (self.sw_key is None or tuple(trucks) != self.sw_key[0]):
+            self.fill_motor_slots(trucks)
         slot, tv, s = self.swap_slot(), self.sw_parts, self.save
         key = (tuple(trucks), slot, self.sw_which.get(), self.sw_axle.get())
         if key == self.sw_key:
@@ -1638,7 +1693,8 @@ class MainFrame(ttk.Frame):
                     f", {units:,} in all - every trailer and dolly of a set has its own"
             sets = " (sets count once; every coupled trailer is changed)" if order.which is None \
                 and self.sw_kind.get() == "trailer" and any(len(fleet.vehicle_units(s, t)) > 1 for t, _ in order.trucks) else ""
-            lines.append(f"{order.count:,} {self.swap_noun(order.count)}{sets} get {self.sw_slot.get().lower()}"
+            lines.append(f"{order.count:,} {self.swap_noun(order.count)}{sets} {'gets' if order.count == 1 else 'get'} "
+                         f"{self.slot_words()}"
                          f"{where}: {name} ({each}).")
             brought = {p for ch in order.changes.values() for p in ch.values()} - {order.new}
             if brought:
@@ -1657,10 +1713,11 @@ class MainFrame(ttk.Frame):
             if self.charge.get():
                 t = order.total
                 what = (f"costs {money(g, t)}" if t >= 0 else f"gives {money(g, -t)} back")
-                how = (f"new body and extras' price minus {int(fleet.SELL_REFUND * 100)}% of the old ones' price - "
+                share = int(fleet.swap_share(g) * 100)
+                how = (f"new body and extras' price minus {share}% of the old ones' price - "
                        "as the game's trailer shop") if body else \
-                    (f"new parts' price minus {int(fleet.SELL_REFUND * 100)}% of the old parts' price - paint jobs "
-                     "get nothing back - as the game's truck and trailer shops")
+                    (f"new parts' price minus {share}% of the old parts' price - paint jobs "
+                     "get nothing back - as the game's shops")
                 lines.append(f"Money: Charge mode - {what} ({how}):  "
                              f"{money(g, s.money)}  ->  {money(g, s.money - t)}")
                 if t > s.money:
@@ -1706,7 +1763,7 @@ class MainFrame(ttk.Frame):
         where = f" ({self.sw_axle.get().lower()})" if order.axle is not None else ""
         if order.which is not None:
             where += f" ({self.sw_which.get().lower()})"
-        self.state["changes"].append(f"{self.sw_slot.get().lower()}{where} -> {self.swap_new_name(order)} on "
+        self.state["changes"].append(f"{self.slot_words()}{where} -> {self.swap_new_name(order)} on "
                                      f"{order.count} {self.swap_noun(order.count)}{paid}")
         self.sw_key = None
         self.refresh_all()
@@ -1784,7 +1841,7 @@ class MainFrame(ttk.Frame):
         return fleet.plan_sell(self.save, self.sell_kind.get(), units) if units else None
 
     def describe_sell(self, order):
-        g, what = self.save.game, f"{order.kind}s"
+        g, what = self.save.game, fleet.plural(order.kind)
         lines = []
         if order.count:
             lines.append(f"{order.count} {what if order.count > 1 else order.kind} to sell - sale value "
@@ -1827,10 +1884,150 @@ class MainFrame(ttk.Frame):
         charge = self.charge.get()
         with self.busy(f"Selling {order.count} {order.kind}s..."):
             fleet.apply_sell(self.save, order, charge=charge)
-        what = order.kind + ("s" if order.count > 1 else "")
+        what = fleet.plural(order.kind) if order.count > 1 else order.kind
         paid = f" (+{money(self.save.game, order.total)})" if charge else ""
         self.state["changes"].append(f"sold {order.count} {what}{paid}")
         self.sell_tv().selection_remove(self.sell_tv().selection())
+        self.refresh_all()
+
+    # ------------------------------------------------------------ cars and buses
+    def build_motor_tab(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        row = ttk.Frame(f)
+        row.pack(anchor="w")
+        ttk.Label(row, text="List:", style="Head.TLabel").pack(side="left")
+        self.motor_from = tk.StringVar(value="this")
+        for text, val in (("This save", "this"), ("The save loaded on Copy from save", "other")):
+            ttk.Radiobutton(row, text=text, value=val, variable=self.motor_from,
+                            command=self.fill_motor).pack(side="left", padx=(8, 4))
+        ttk.Label(f, foreground="#666", justify="left", wraplength=int(640 * S), text=(
+            "Your cars (ATS) and buses (ETS2). They have no garage slot: new ones wait at the car / coach "
+            "garage, where you pick which one to drive. Click, Ctrl-click or Shift-click to pick several."
+        )).pack(anchor="w", pady=(4, 4))
+        box = ttk.Frame(f)
+        box.pack(fill="x")
+        cols = ("kind", "model", "price", "plate", "status")
+        tv = ttk.Treeview(box, columns=cols, show="headings", height=10, selectmode="extended")
+        for c, title, w, a in (("kind", "Type", 50, "w"), ("model", "Vehicle", 260, "w"),
+                               ("price", "Price", 100, "e"), ("plate", "Plate", 90, "w"),
+                               ("status", "", 130, "w")):
+            tv.heading(c, text=title)
+            tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="x", expand=True)
+        sb.pack(side="left", fill="y")
+        tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
+        self.motor_tv = tv
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(8, 0))
+        ttk.Label(row, text="Copies of each:").pack(side="left")
+        self.motor_copies = tk.StringVar(value="1")
+        ttk.Spinbox(row, from_=1, to=50, width=5, textvariable=self.motor_copies,
+                    command=self.update_previews).pack(side="left", padx=4)
+        self.motor_copies.trace_add("write", lambda *a: self.update_previews())
+        self.motor_preview = ttk.Label(f, justify="left", wraplength=int(640 * S))
+        self.motor_preview.pack(anchor="w", fill="x", pady=(8, 0))
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=8)
+        ttk.Button(row, text="Add the copies", style="Big.TButton", command=self.add_motor).pack(side="left")
+        self.motor_sell_btn = ttk.Button(row, text="Sell highlighted", command=self.sell_motor)
+        self.motor_sell_btn.pack(side="left", padx=12)
+        return f
+
+    def motor_src(self):
+        """The save the Cars & buses list shows (None: the other save isn't loaded)."""
+        return self.save if self.motor_from.get() == "this" else self.copy_src
+
+    def fill_motor(self):
+        if not hasattr(self, "motor_tv"):
+            return
+        tv, src = self.motor_tv, self.motor_src()
+        keep = set(tv.selection())
+        tv.delete(*tv.get_children())
+        if src is not None:
+            from .savegame import _plate_text
+            for u, kind in fleet.owned_motors(src):
+                status = fleet.motor_status(src, u) if src is self.save else ""
+                tv.insert("", "end", iid=u, values=(kind.capitalize(), fleet.truck_name(src, u),
+                                                    money(src.game, src.price(u)),
+                                                    _plate_text(src.doc[u].get("license_plate")), status))
+            sel = [u for u in keep if tv.exists(u)]
+            if sel:
+                tv.selection_set(sel)
+        self.motor_sell_btn.state(["!disabled"] if src is self.save else ["disabled"])
+        self.fill_swap_motors()
+        self.update_previews()
+
+    def fill_swap_motors(self):
+        """The Swap parts tab's car / bus list (this save's)."""
+        if not hasattr(self, "sw_motor_tv") or self.save is None:
+            return
+        from .savegame import _plate_text
+        tv, s = self.sw_motor_tv, self.save
+        word = self.motor_word()
+        self.sw_motor_radio.configure(text=fleet.plural(word).capitalize())
+        if self.sw_kind.get() == "motor":
+            self.sw_btn.configure(text=f"Swap the part on these {fleet.plural(word)}")
+        keep = set(tv.selection())
+        tv.delete(*tv.get_children())
+        for u, kind in fleet.owned_motors(s):
+            tv.insert("", "end", iid=u, values=(fleet.truck_name(s, u), money(s.game, s.price(u)),
+                                                _plate_text(s.doc[u].get("license_plate")),
+                                                fleet.motor_status(s, u)))
+        sel = [u for u in keep if tv.exists(u)]
+        if sel:
+            tv.selection_set(sel)
+        self.sw_key = None
+
+    def plan_motor(self):
+        """(order, message): an Order for the highlighted cars / buses, or None and why not."""
+        src = self.motor_src()
+        if src is None:
+            return None, "Load a save on the Copy from save tab first (step 1 there)."
+        units = list(self.motor_tv.selection())
+        if not units:
+            what = "cars or buses" if fleet.owned_motors(src) else "cars or buses (this save has none)"
+            return None, f"Highlight the {what} to copy or sell above."
+        kinds = {fleet.motor_kind(src, u) for u in units}
+        if len(kinds) > 1:
+            return None, "Pick cars or buses, not both at once."
+        copies = max(1, min(50, self._int(self.motor_copies, 1)))
+        order = fleet.plan_motor(self.save, units, copies, source=None if src is self.save else src)
+        return order, None
+
+    def update_motor(self):
+        order, why = self.plan_motor()
+        if order is None:
+            self.motor_preview.configure(text=why)
+            return
+        what = fleet.plural(order.kind)
+        self.motor_preview.configure(text="\n".join([self.describe(order, what)] + self.copy_mod_lines(order)))
+
+    def add_motor(self):
+        order, why = self.plan_motor()
+        if order is None:
+            messagebox.showinfo(APP, why)
+            return
+        self._apply(order, fleet.plural(order.kind))
+
+    def sell_motor(self):
+        order, why = self.plan_motor()
+        if order is None:
+            messagebox.showinfo(APP, why)
+            return
+        so = fleet.plan_sell(self.save, order.kind, [u for u, _ in order.items])
+        if not so.count:
+            messagebox.showinfo(APP, "Nothing can be sold:\n\n" + self.describe_sell(so))
+            return
+        if not SellDialog(self, so, self.describe_sell(so)).result:
+            return
+        charge = self.charge.get()
+        fleet.apply_sell(self.save, so, charge=charge)
+        what = so.kind if so.count == 1 else fleet.plural(so.kind)
+        paid = f" (+{money(self.save.game, so.total)})" if charge else ""
+        self.state["changes"].append(f"sold {so.count} {what}{paid}")
+        self.motor_tv.selection_remove(self.motor_tv.selection())
         self.refresh_all()
 
     def build_driver_tab(self, nb):
@@ -2900,6 +3097,15 @@ class MainFrame(ttk.Frame):
 
     def describe(self, order, what):
         g = self.save.game
+        if order.kind in fleet.MOTOR_LISTS:
+            src = order.source or self.save
+            names = ", ".join(f"{fleet.truck_name(src, u)} ({money(g, p)})" for u, p in order.items)
+            lines = [f"{order.count} {what if order.count != 1 else order.kind}: {names}"
+                     + (f" - {len(order.placements)} of each" if len(order.placements) > 1 else "")
+                     + f" - value {money(g, order.total)}",
+                     f"They join your {what}; in the game they wait at the "
+                     f"{'coach' if order.kind == 'bus' else 'car'} garage until you pick one."]
+            return "\n".join(lines + self.money_lines(order))
         if order.kind == "truck":
             per = Counter(n for n, _ in order.placements)
         else:
@@ -3016,6 +3222,8 @@ class MainFrame(ttk.Frame):
                                           "Tick one or more garages on the left.")
         if hasattr(self, "sw_preview"):
             self.update_swap()
+        if hasattr(self, "motor_preview"):
+            self.update_motor()
         if hasattr(self, "sell_preview"):
             order = self.plan_sell()
             self.sell_preview.configure(text=self.describe_sell(order) if order else
@@ -3090,9 +3298,9 @@ class MainFrame(ttk.Frame):
         if order.used_offer:
             name = fleet.truck_name(self.save, order.template)
         elif len(order.items) > 1:
-            name = f"trailers ({len(order.items)} kinds)"
+            name = f"{fleet.plural(order.kind)} ({len(order.items)} kinds)"
         else:
-            name = (fleet.truck_name if order.kind == "truck" else fleet.trailer_name)(
+            name = (fleet.trailer_name if order.kind == "trailer" else fleet.truck_name)(
                 order.source or self.save, order.template)
         if order.source:
             name += " (from another save)"
@@ -3235,6 +3443,8 @@ class MainFrame(ttk.Frame):
         self.info_lbl.configure(text=(
             f"Bank {money(s.game, s.money)}{f' (loans owed {money(s.game, bank.owed(s))})' if bank.owed(s) else ''}     Garages owned {owned}     Trucks {len(pl.get_array('trucks'))}"
             f"     Trailers {len(pl.get_array('trailers'))}     Drivers {len(pl.get_array('drivers'))}"
+            + "".join(f"     {k.capitalize()} {len(pl.get_array(k))}" for k in fleet.MOTOR_LISTS.values()
+                      if pl.get_array(k)) +
             f"     ({s.slot_dir})"))
         warns = []
         w = s.version_warning()
@@ -3282,6 +3492,7 @@ class MainFrame(ttk.Frame):
             self.fill_templates(tv, kind)
         self.fill_used()
         self.fill_used_trailers()
+        self.fill_motor()
         self.fill_garages()
         ch = self.state["changes"]
         self.changes_lbl.configure(
@@ -3433,7 +3644,7 @@ class SellDialog(tk.Toplevel):
         self.title("Sell - are you sure?")
         self.transient(main)
         self.resizable(False, False)
-        what = order.kind + ("s" if order.count > 1 else "")
+        what = fleet.plural(order.kind) if order.count > 1 else order.kind
         box = tk.Frame(self, bg="#fde8e8", padx=20, pady=16, highlightthickness=3,
                        highlightbackground="#c00000")
         box.pack(fill="both", expand=True, padx=10, pady=10)

@@ -1234,7 +1234,12 @@ def test_swap(work):
     check(o.count == 1 and not o.skipped, f"engine swap planned: {eng.rsplit('/', 1)[-1]} -> {new.rsplit('/', 1)[-1]}")
     check(set(o.changes[t].values()) == {new} | set(ov[new]), "the new engine's badge comes with it")
     want = sum(fleet.part_price("ATS", p) - fleet.swap_refund(s, a) for a, p in o.changes[t].items())
-    check(o.total == want, f"cost = new prices - 60% of the old ones, as the game's shop ({o.total:,})")
+    check(o.total == want, f"cost = new prices - the old ones (ATS shop pays back 100%) ({o.total:,})")
+    # the refunds the game's shops showed (user, 2026-12-07)
+    check(round(37950 * fleet.swap_share("ATS")) == 37950 and round(8750 * fleet.swap_share("ATS")) == 8750,
+          "ATS shop pays back the whole old engine / gearbox price")
+    check(round(17040 * fleet.swap_share("ETS2")) == 10224 and round(16000 * fleet.swap_share("ETS2")) == 9600,
+          "ETS2 shop pays back 60% (engine 10,224, gearbox 9,600)")
     check(fleet.plan_swap(s, [t], "engine", eng).skipped == [(t, "already has it")], "same part: 'already has it'")
     money0 = s.money
     fleet.apply_swap(s, o, charge=True)
@@ -1321,7 +1326,7 @@ def test_trailer_swap(work):
     o = fleet.plan_swap(s, [t], "r_tire", tyre, "2")
     check(set(o.changes[t]) == set(two), f"axle 2 tyres only, on every trailer that has one ({len(two)} units)")
     want = sum(fleet.part_price("ATS", tyre) - fleet.swap_refund(s, a) for a in two)
-    check(o.total == want, f"tyres: new price - 60% of the old ({o.total:,})")
+    check(o.total == want, f"tyres: new price - the old (100% back in ATS) ({o.total:,})")
     # one trailer of the set only ('Which trailer' box): its axle 1, nothing on the others
     names = fleet.unit_names(s, [t])
     check([i for i, _ in names] == list(range(len(units))) and names[0][1] == "Trailer 1",
@@ -1457,6 +1462,89 @@ def test_cab_swap(work):
           "written and read back: no part breaks the game's rules")
 
 
+def test_motor_swap(work):
+    print("\n== swap parts on cars (ATS) and buses (ETS2)")
+    work = Path(work) / "motor_swap"
+    work.mkdir()
+    # ATS Mustang 67 rims, front axle: F70x14 Steel $600 -> Wired $1,500 = "Refunds -600, Total 900" in game
+    s = SaveGame(copy_slot(ROOT / "test_saves" / "ats_cars", work), "ATS")
+    cars = [u for u, _ in fleet.owned_motors(s)]
+    slots = dict(fleet.motor_swap_slots(s, cars))
+    check(slots.get("p_disc", "").startswith("Rims (Ford Mustang") and slots.get("x_tire", "").startswith("Tyres ("),
+          "car wheel slots per wheel letter, named with their models when they differ")
+    check("cabin" not in slots and "chassis" not in slots, "no cabin / chassis swaps for cars")
+    mustang = next(u for u in cars if "Mustang" in fleet.truck_name(s, u))
+    check(fleet.axle_names(s, [mustang], "p_disc") == {"0": "Front axle", "2": "Rear axle"}, "car axles: front / rear")
+    wire = "/def/vehicle/p_disc/mustang67_f70x14_wire.sii"
+    check(wire in [p for p, _ in fleet.swap_options(s, cars, "p_disc")], "the Mustang's rim choices come from the parts map")
+    o = fleet.plan_swap(s, cars, "p_disc", wire, axle="0")
+    check(o.count == 1 and o.total == 900, f"front rims cost what the game charged (900, got {o.total:,})")
+    money0 = s.money
+    fleet.apply_swap(s, o, charge=True)
+    check(money0 - s.money == 900, "Charge mode takes 900")
+    paths = fleet.truck_part_paths(s, mustang)
+    check(paths.count(wire) == 1 and paths.count("/def/vehicle/p_disc/mustang67_f70x14_steel.sii") == 1,
+          "only the front axle changed")
+    o = fleet.plan_swap(s, cars, "interior", "/def/vehicle/car/ford.mustang_67/interior/deluxe_black.sii")
+    check(o.count == 0 and any("different car model" in r for _, r in o.skipped) and
+          any(r == "already has it" for _, r in o.skipped), "other models are left as they are")
+    check(fleet.validate(s) == [], "ATS: validate passes")
+    # ETS2 buses: gearbox at 60% back, drive axle tyres on all 3
+    slot = copy_slot(ROOT / "test_saves" / "ets2_buses", work)
+    s = SaveGame(slot, "ETS2")
+    buses = [u for u, _ in fleet.owned_motors(s)]
+    slots = dict(fleet.motor_swap_slots(s, buses))
+    check(slots.get("a_tire") == "Steering axle tyres" and slots.get("b_tire") == "Drive axle tyres", "bus wheel slots")
+    volvo = buses[0]
+    check(fleet.axle_names(s, [volvo], "a_tire") == {"0": "Steering axle 1", "2": "Steering axle 2"}, "bus axle names")
+    o = fleet.plan_swap(s, buses, "transmission", "/def/vehicle/bus/volvo.9700_23/transmission/at2612f.sii")
+    check(o.count == 1 and o.total == 11000 - 9600, f"gearbox: 11,000 - 60% of 16,000 ({o.total:,})")
+    o = fleet.plan_swap(s, buses, "b_tire", "/def/vehicle/b_tire/2.sii")
+    old = fleet.part_price("ETS2", "/def/vehicle/b_tire/1.sii")
+    want = 3 * (fleet.part_price("ETS2", "/def/vehicle/b_tire/2.sii") - round(old * 0.6))
+    check(o.count == 3 and o.total == want, f"drive axle tyres on 3 buses ({o.total:,})")
+    fleet.apply_swap(s, o, charge=True)
+    check(fleet.validate(s) == [], "ETS2: validate passes")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ETS2")
+    check(all("/def/vehicle/b_tire/2.sii" in fleet.truck_part_paths(s2, u) for u in buses), "written and read back")
+
+
+def test_cars_buses(work):
+    print("\n== cars (ATS) and buses (ETS2): list, copy, sell")
+    for name, game, kind, paid in (("ats_cars", "ATS", "car", 236_725), ("ets2_buses", "ETS2", "bus", 603_355)):
+        slot = copy_slot(ROOT / "test_saves" / name, work)
+        s = SaveGame(slot, game)
+        owned = fleet.owned_motors(s)
+        check(owned and all(k == kind for _, k in owned), f"{game}: the save's {fleet.plural(kind)} are listed")
+        check(sum(s.price(u) for u, _ in owned[1:]) == paid,
+              f"{game}: price = sum of the parts = what the game charged for those bought in game ({paid:,})")
+        parked = owned[0][0]
+        check(fleet.motor_status(s, parked) == "parked on the map", f"{game}: the one on the map is marked")
+        before = len(owned)
+        o = fleet.plan_motor(s, [u for u, _ in owned[-2:]], 2)
+        check(o.kind == kind and o.count == 4, f"{game}: 2 copies of 2 {fleet.plural(kind)} = 4")
+        money0 = s.money
+        made = fleet.apply(s, o, charge=True)
+        check(money0 - s.money == o.total == 2 * o.set_price, f"{game}: Charge mode takes their price")
+        lst = s.player.get_array(fleet.MOTOR_LISTS[kind])
+        check(len(lst) == before + 4 and all(u in lst for u in made), f"{game}: the copies join player.{fleet.MOTOR_LISTS[kind]}")
+        check(not any(u in g.vehicles for g in s.garages() for u in made), f"{game}: no garage slot is used")
+        plates = [s.doc[u].get("license_plate") for u in lst]
+        check(len(set(plates)) == len(plates), f"{game}: every copy has its own plate")
+        check(all(s.doc[u].get("license_plate_type") == kind for u in made), f"{game}: plate type stays {kind}")
+        so = fleet.plan_sell(s, kind, [parked, made[0]])
+        check(so.count == 1 and so.skipped == [(parked, f"the {kind} parked on the map")],
+              f"{game}: the parked one is never sold")
+        fleet.apply_sell(s, so)
+        check(made[0] not in s.doc and made[0] not in s.player.get_array(fleet.MOTOR_LISTS[kind]),
+              f"{game}: a sold copy is gone with its parts")
+        check(not fleet.validate(s), f"{game}: validate passes ({fleet.validate(s)[:2]})")
+        storage.write_save(s)
+        r = SaveGame(slot, game)
+        check(len(fleet.owned_motors(r)) == before + 3 and not fleet.validate(r), f"{game}: written and read back")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -1479,7 +1567,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

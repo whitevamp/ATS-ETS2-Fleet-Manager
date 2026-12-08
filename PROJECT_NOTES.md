@@ -643,7 +643,7 @@ The game has NO used-trailer market. Researched (user's request) before building
   price. D17A780 EUR 25,560 -> D13S420A EUR 11,700: "Refunds -15,336, Total to pay -3,636";
   AT2812G 10,000 -> AT2812G R 16,000: "Refunds -6,000, Total 10,000" (save with no mods). The app
   gives exactly -3,636 and 10,000 for the same swaps (engine badges cost 0). Old price = the part's
-  refund, or the price list when 0. First version paid back 100% (wrong). ATS assumed the same.
+  refund, or the price list when 0. First version paid back 100% (wrong for ETS2). ATS was assumed the same - WRONG: ATS pays back 100%, see "ATS part swaps pay back 100%" below.
   Tyres the same (Trailmaster 1,430 -> Elemental 1,625: "Refunds -858, Total 767" - the user
   changed only the MIDLIFT tyre of an FH 2024 "8x4/4 midlift" (chassis/8x4.sii); app on a 4x2: 767).
   **Paint jobs: no refund** - a 4,600 paint swapped for another 4,600 cost 4,600 (`swap_refund`).
@@ -842,3 +842,52 @@ The game has NO used-trailer market. Researched (user's request) before building
 ## CLI: trailer sets (built 2026-12-07)
 - [2] Buy trailers and [6] Copy from save (trailers) take several numbers / ranges ("1,3,5-7") or 'each' (= the window's "One of each kind I own", fleet.one_of_each) and order them as a set: each chosen garage gets the whole set (fleet.plan_trailers with a list of units, as the window's multi-select). The order line reads "N trailers - a set of K per garage ($... a set)". The outside-region replan keeps the set.
 - Tested on a copy of scripting_folder/Decrypted_larger_save (145 trailers, 15 kinds): 'each' -> a set of 15; 2 kinds from another save -> a set of 2; written and reloaded: 162 trailers, no rule problems. The mod check flagged scs.box accessory f_body/tk_a_360.sii (in no installed mod and not in the current game files - a real flag).
+
+## Buses and cars - how the save stores them (looked at 2026-12-07)
+- Data: ATS testing001 autosave (Ford F-150 2023, bought at the Hays car garage) and ETS2 MaeLing autosave (Volvo 9700 2023 coach, Reims coach garage); both no mods. Read from copies.
+- The vehicle is an ordinary `vehicle` unit with the same fields as a truck (wear, accessories[], odometer, license_plate) plus `license_plate_type: car` / `bus`. The car's plate uses the car format (font scale tags) - not the truck plate.
+- Owned list: player.cars[] (ATS: 1) / player.buses[] (ETS2: 1), next to player.trucks[]. NOT in any garage's vehicles[] - no garage slot, no driver, no profit log.
+- Where it stands: player.my_vehicles[3] = one player_vehicles unit per mode - [0] truck, [1] bus, [2] car (null when none) - with vehicle, stored_vehicle_placement (world position), stored_vehicle_city (hays / reims). assigned_vehicles = the one in use now (mode in assigned_vehicles_mode / my_vehicles_mode).
+- Parts: data.sii, chassis, cabin, interior, engine, transmission, head_light, paint_job, addons under /def/vehicle/car|bus/<model>/; wheels: cars use x_tire / x_disc / x_hub / x_nuts, the bus the truck a_/b_ wheel parts. The bus codrv_seat is a vehicle_drv_plate_accessory, as on trucks.
+- The price table (parts_*.json.gz), parts map (compat) and part names already cover them (ATS 949 car paths, ETS2 2,133 bus paths), so prices and swaps need no new extraction.
+- The app today: validate() passes on both; Cloner.plate_sample already reads player.buses. Truck tabs use player.trucks only, so the car / bus are left alone.
+- Owning several (user bought more in game, same autosaves, 2026-12-07): ATS now 4 cars (F-150, 2x Bronco 2024, Mustang 1967), ETS2 3 buses (Volvo 9700, Scania Touring, MAN Lion's Coach).
+  - cars[] / buses[] just grow. The extra ones are named NOWHERE else: no garage, no my_vehicles parking record (my_vehicles[1]/[2] still point at the first bus / car). The game holds them at the car / coach garage until picked.
+  - Buying added only: the vehicle unit + its accessory units (each with a fresh plate in the same format: car "<font ...>023 CJR</font>|kansas", bus "BA-737-FZ.<offset ...>|france"), and the bank money. No player field, info.sii count or other unit changed. validate() passes.
+  - Price = the sum of the parts in the price table, to the unit: ATS 3 cars 67,440 + 99,460 + 69,825 = 236,725 = the bank drop; ETS2 2 buses 297,345 + 306,010 = 603,355 = the bank drop. No part missing from the table.
+- So a copy = clone the vehicle (Cloner, new plate) and append to cars[] / buses[]; selling a car / bus that isn't the parked one in my_vehicles = drop it from the list (refund rule not checked in game yet).
+
+## Cars & buses tab (built 2026-12-07)
+- fleet: MOTOR_LISTS {"car": "cars", "bus": "buses"}, plural(), motor_kind, owned_motors, motor_status ('parked on the map' = in my_vehicles, 'in use' = assigned_vehicles), plan_motor(save, units, copies, source) -> Order(kind car / bus, placements = [None] * copies, set_items when several). apply(): kind car / bus clones each item per placement into player.cars / buses (ledger.note_bought with the kind); nothing else changes, as in the game.
+- Selling: plan_sell / apply_sell take kind car / bus (list player.cars / buses, no log, no garage); the one parked on the map is skipped ("the car parked on the map"). Value = 60% of the price like trucks - the game's refund for cars / buses is NOT checked yet.
+- validate(): player.cars / buses: no duplicates, every entry a vehicle unit.
+- Window: "Cars & buses" tab (after Sell): list this save / the save loaded on Copy from save; Type, Vehicle (truck_name works for both), Price, Plate, status; Copies of each; Add the copies (the shared _apply: charge, loans, mod check, change list) and Sell highlighted (this save only, SellDialog). describe() has a car / bus branch (no garages). Info line shows Cars / Buses counts.
+- CLI: [V] Cars & buses: list, [C] copy, [F] copy from another save (pick_other_save, now shared with [6]), [S] sell; parse_numbers shared with pick_trailers.
+- Tests: test_cars_buses on test_saves/ats_cars (testing001 autosave, 4 cars) and ets2_buses (MaeLing autosave, 3 buses): in-game prices, copy, charge, plates, no garage, parked one not sold, write + read back.
+- Part swaps for cars / buses: built, see "Part swaps for cars and buses" below. Not tested in game yet: sell refund.
+- CHECKED IN GAME (user, 2026-12-07, both games): a car copy (ATS) and a bus copy (ETS2) added with the app show up and work, no issues.
+- Configurator prices seen in game for cars / buses (owned vehicle, no mods):
+  - ETS2 bus transmission I-Shift AT2612F EUR 11,000 -> AT2612F + RET-TH 16,000: "Refunds -6,600, Total 9,400" = 60% back, same as trucks.
+  - ATS Mustang 67 interior Deluxe Black $6,500 -> Deluxe Ivy Gold 8,300: "Refunds -6,500, Total 1,800" = **100% back**.
+  - ATS Mustang 67 rims F70x14 Steel $600 -> F70x14 Wired 1,500: "Refunds -600, Total 900" = **100% back**.
+  - Paint (both): nothing back, the new paint's full price - same as trucks.
+  - Engines / tyres not seen (the test profiles' level is too low).
+  - Truck check (user, 2026-12-07): ATS tyre Dynamix $910 -> Vortex 1,360: "Refunds -910, Total 450"; ATS rim Steel $580 -> Standard Chromed 645: "Refunds -580, Total 65" = **100% back in ATS trucks too**. ETS2 tyre 315/70 Trailmaster EUR 1,430 -> MultiWay 2,220: "Refunds -858" and rim Standard 1,200 -> Elite Rider Painted 3,300: "Refunds -720" = 60%. So the refund share is per GAME, not car vs truck: the app's Swap parts tab currently pays back only 60% for ATS tyres / rims (too little back). ATS engine / transmission: see "ATS part swaps pay back 100%" below.
+  - (Earlier thought) the ATS 100% may be ATS-wide (ATS truck part swaps were never checked in game - the 60% there is assumed from ETS2) or cars only. Check one ATS truck part swap (e.g. rims or tyres) in the configurator before building car / bus swaps. All ATS car part refunds in the save equal the price table (checked for the 4 cars).
+
+## ATS part swaps pay back 100% (checked in game, user, 2026-12-07)
+- ATS truck shop: engine Cummins X12 350 $37,950 -> Paccar MX-13 485 44,690: "Refunds -37,950, Total 6,740"; gearbox Eaton FM-15E310B-LAS 8,750 -> Allison 4500 RDS R 15,770: "Refunds -8,750, Total 7,020"; tyres and rims also 100% (above); car interior / rims 100%.
+- ETS2 truck shop: engine OM 471 350 EUR 17,040 -> OM 473 425 21,840: "Refunds -10,224, Total 11,616"; gearbox G281-12 R 16,000 -> G330-12 R 17,000: "Refunds -9,600, Total 7,400" = 60% (and tyres, rims, bus gearbox).
+- Paint: nothing back in both games.
+- Code: fleet.SWAP_REFUND {"ATS": 1.0, "ETS2": 0.6}, swap_share(game); swap_refund uses it and so do every truck / trailer / body / cab swap cost. The window's and CLI's money line show the game's share. test_swap checks both games' in-game numbers.
+- Assumed, not checked: ATS trailer part and body swaps also pay back 100% (same rule as everything else in ATS). Selling a whole truck stays 60% in both (economy_data truck_refund; ATS sale not checked in game).
+- README has a "Fun facts about ATS and ETS2" section (user asked) - add new findings like this there.
+
+## Part swaps for cars and buses (built 2026-12-07)
+- Parts map rebuilt (`build_price_table.py --compat-only`): car wheel folders p_ / q_ / x_ / y_ (cover|disc|hub|nuts|rim|tire|wheel) added to COMPAT_WHEELS and NAMED_PARTS - before, car tyres / rims had no choices. Only additions (52 ATS parts + names / DLC marks); ETS2 unchanged. fleet.is_wheel_slot takes [abfpqrxy].
+- Wheel letters: bus a_ = steering axles (front + tag on a 6x2/4), b_ = the other (drive) axle; a car uses ONE letter for both axles (F150 / Bronco x_, Mustang 67 p_), offset 0 = front, 2 = rear.
+- fleet: MOTOR_SWAP_SLOTS (engine, gearbox, headlights, interior, paint - no cabin / chassis, each car / bus model has one), motor_wheel_label ('Steering axle tyres', 'Drive axle rims', 'Tyres'), motor_swap_slots(save, units) (wheel slots they have; models named when two letters share a label: 'Rims (Ford Mustang 1967 Fastback)'), slot_label, vehicle_word ('a different car model'). axle_label: car 'Front axle' / 'Rear axle', bus 'Steering axle N' / 'Drive axle N'. _unit_slots accepts any wheel slot. plan_swap / swap_options / apply_swap unchanged.
+- Window: Swap parts '1. Change: Trucks / Trailers / Cars' (the third radio reads Cars in ATS, Buses in ETS2), a plain list (sw_motor_tv, filled by fill_swap_motors from fill_motor); the slot box is refilled from the highlighted vehicles (fill_motor_slots). 'Highlight all in ticked garages' is greyed for it. Preview: '1 car gets rims on front axle', money line says 'as the game's shops'.
+- CLI: Cars & buses menu [P] change parts -> swap_parts(save, state, kind, units).
+- Checked against the user's in-game numbers: Mustang front rims Steel 600 -> Wired 1,500 = 900 (the game showed exactly that, so the configurator figure was one axle); ETS2 Volvo 9700 gearbox AT2612F+RET 16,000 -> AT2612F 11,000 = 1,400; drive tyres on 3 buses = 3 x (4,160 - 60% of 3,640). Window and CLI run on copies, written + reloaded, validate []. Test: test_motor_swap.
+- Many car parts have one choice only in these saves (F150 / Bronco engines, gearboxes, tyres: the tyre size is tied to the rim, so only a matching pair would change - not offered, as for trucks). Not tried in game yet.
