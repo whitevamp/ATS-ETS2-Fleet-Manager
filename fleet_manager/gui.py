@@ -851,7 +851,7 @@ class MainFrame(ttk.Frame):
         model = fleet.truck_name(s, o.get("truck"))
         rows = fleet.truck_details(s, o.get("truck"), o.get("lefthand_traffic") == "true")
         rows.append(("Total Restore", f"{money(s.game, fleet.restore_price(s, o.get('truck')))} "
-                                      "(trailer rule, not checked for trucks)"))
+                                      "(checked in game)"))
         w = max(len(k) for k, _ in rows) + 2
         return "\n".join([f"{model}   -   {money(s.game, int(o.get('price', '0')))}", ""]
                          + [f"{k + ':':<{w}}{v}" for k, v in rows])

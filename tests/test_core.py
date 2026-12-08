@@ -260,6 +260,12 @@ def test_sell(work):
     check(hookup_price("ATS", sii.Unit("vehicle_addon_accessory", "x", [
         ("slot_hookup", "5"), *[(f"slot_hookup[{i}]", '"light2.addon_hookup"') for i in range(5)]])) == 400,
           "5 cab-flare lights (light2) = 400, as the game charged")
+    accs = s.doc[hooked].get_array("accessories")
+    want = math.floor(sum(1000 + 1.1 * fleet._part_price(s, a, hookups=False) for a in accs) + 1e-6)
+    check(fleet.restore_price(s, hooked) == want
+          and fleet.restore_price(s, hooked) < math.floor(sum(1000 + 1.1 * fleet._part_price(s, a)
+                                                                for a in accs)),
+          "Total Restore leaves hookups out, rounds down (13 trucks checked in game)")
     left = o.drivers_left
     check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
     n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money

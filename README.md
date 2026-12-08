@@ -220,7 +220,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 - A **Condition** column shows the game's condition stars (★★★★☆). The hover cards for
   your own trucks and trailers show them too.
 - A **Total Restore** column shows what the game's service charges to make the truck like
-  new. It uses the rule measured on trailers; it hasn't been checked on a truck in the game yet.
+  new: $1,000 plus 1.1 × the price of every part, paint included but lights, toys and horns
+  left out. Checked in game on 13 trucks, all exact.
 - The same count choices and driver hiring as Buy trucks.
 
 ### Buy trailers

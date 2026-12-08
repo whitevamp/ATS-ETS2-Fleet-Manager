@@ -1100,8 +1100,13 @@ RULE (fits all 32 trucks of tests 1+2):
   hookup (mod) counts 0. MODEL_EXTRA removed.
 - CHECKED IN GAME (user, 2026-12-08): trucks with stored refunds AND hookups - testing001 W900 86"
   Studio Sleepers 572715 sells for 147,145 and 103945 for 156,725, exactly the app's figures, so
-  hookups go on top of refunds too. Still not checked: Total Restore with hookups (1.1 x applied
-  to them too).
+  hookups go on top of refunds too.
+- TOTAL RESTORE on trucks (user, testing001, 2026-12-08, 13 trucks): same rule as trailers
+  (1000 + 1.1 x part price, paint included per part) but WITHOUT hookups - every cab-flare truck was
+  440-441 high with them (1.1 x 400), the rest within 1. Rounded DOWN (round() was 1 high on 8 of
+  13; floor exact on all 13). Game figures: T680 2014 Day Cab 156,759; W900 Day Cab 179,677; Mack
+  Pinnacle Day Cab 170,302; Cascadia 2019 Day Cab 169,854; Volvo VNL 2014 300 163,939; Peterbilt 389
+  Day Cab (684224) 163,036. BUILT: _part_price(..., hookups=False) in restore_price, math.floor.
 
 ## Per-part rounding up (2026-12-08)
 - The leftover km error (app 6-22 under on every brand with km, 0 at 0 km; trailers 3 under) fits

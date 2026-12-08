@@ -564,17 +564,18 @@ RESTORE_PART_FIXED, RESTORE_PART_COEF = 1000, 1.1
 PAINT_TYPE = "vehicle_paint_job_accessory"
 
 
-def _part_price(save, acc):
+def _part_price(save, acc, hookups=True):
     """A part's price: its refund, or the game's price list when the save stores 0, plus the
-    lights / toys / horns fitted on it (savegame.hookup_price - never in the refund)."""
+    lights / toys / horns fitted on it (savegame.hookup_price - never in the refund). Total Restore
+    leaves them out (hookups=False)."""
     from .savegame import hookup_price, part_prices
     p = save.doc[acc]
     try:
         refund = int(p.get("refund", "0"))
     except ValueError:
         refund = 0
-    return (refund or part_prices(save.game).get(p.get("data_path", "").strip('"'), 0)) \
-        + hookup_price(save.game, p)
+    own = refund or part_prices(save.game).get(p.get("data_path", "").strip('"'), 0)
+    return own + hookup_price(save.game, p) if hookups else own
 
 
 def _wear_of(u, key):
@@ -675,13 +676,14 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
 
 def restore_price(save, trailer):
     """The game's Total Restore price (all parts of all coupled units, paint included).
-    Measured on trailers; a truck is priced the same way (one unit) - not checked in game."""
+    Measured on trailers; trucks priced the same way, without their lights / toys / horns: checked
+    in game on 13 ATS trucks (testing001, 2026-12-08), all within 1."""
     out = 0.0
     for unit in _trailer_chain(save, trailer):
         for a in save.doc[unit].get_array("accessories"):
             if a in save.doc:
-                out += RESTORE_PART_FIXED + RESTORE_PART_COEF * _part_price(save, a)
-    return round(out)
+                out += RESTORE_PART_FIXED + RESTORE_PART_COEF * _part_price(save, a, hookups=False)
+    return math.floor(out + 1e-6)  # rounded down: 13 trucks exact (round() was 1 high on 8)
 
 
 # ------------------------------------------------------------------------------- used trailers
