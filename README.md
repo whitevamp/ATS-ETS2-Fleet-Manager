@@ -329,6 +329,8 @@ Change parts on many vehicles at once.
 - **Sell** them for what the game pays: the price without the paint job (checked in game).
   The list has a **Sells for** column.
   The car or bus parked on the map is never sold.
+- **Hover** over one for its card: engine, gearbox, tank, km, wear, condition and what it
+  sells for. The car and bus list on *Swap parts* has the same card.
 - **Change their parts** on the *Swap parts* tab (choose Cars / Buses there).
 
 ### Drivers

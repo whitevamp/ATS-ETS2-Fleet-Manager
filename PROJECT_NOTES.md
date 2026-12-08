@@ -863,6 +863,7 @@ The game has NO used-trailer market. Researched (user's request) before building
 - Selling: plan_sell / apply_sell take kind car / bus (list player.cars / buses, no log, no garage); the one parked on the map is skipped ("the car parked on the map"). Value = 60% of the price like trucks - the game's refund for cars / buses is NOT checked yet. (SUPERSEDED 2026-12-07: see "Selling = price without the paint job")
 - validate(): player.cars / buses: no duplicates, every entry a vehicle unit.
 - Window: "Cars & buses" tab (after Sell): list this save / the save loaded on Copy from save; Type, Vehicle (truck_name works for both), Price, Plate, status; Copies of each; Add the copies (the shared _apply: charge, loans, mod check, change list) and Sell highlighted (this save only, SellDialog). describe() has a car / bus branch (no garages). Info line shows Cars / Buses counts.
+- Hover card (added 2026-12-08, user noticed it was missing): `MainFrame.motor_card(unit, save)` = Plate, Where (status), truck_details(..., None), Sells for; on the Cars & buses list and the Swap parts car / bus list. truck_details works for cars and buses as is (checked on test_saves/ats_cars + ets2_buses). The Condition stars use the truck rule - not checked in game for cars / buses.
 - CLI: [V] Cars & buses: list, [C] copy, [F] copy from another save (pick_other_save, now shared with [6]), [S] sell; parse_numbers shared with pick_trailers.
 - Tests: test_cars_buses on test_saves/ats_cars (testing001 autosave, 4 cars) and ets2_buses (MaeLing autosave, 3 buses): in-game prices, copy, charge, plates, no garage, parked one not sold, write + read back.
 - Part swaps for cars / buses: built, see "Part swaps for cars and buses" below. Not tested in game yet: sell refund.
@@ -1016,4 +1017,8 @@ RULE (fits all 32 trucks of tests 1+2):
   "Condition" row on the truck and trailer hover cards (truck_details / trailer_details), a
   "Condition" column in Used trucks (UsedOffer.stars, sortable), the used-trailer card (from the
   offer's km + worn) and the CLI used list. test_used checks the rule on the test-save cases.
+- CHECKED IN THE WINDOW (user, 2026-12-08): STAR 08 (1,250,000 km) shows 3 stars, STAR 06 (800,000 km) 4,
+  as in the game.
+- No repair-price column for used trucks / trailers ever existed (user asked): only the used-trailer
+  card's "Total Restore" line. Truck Total Restore price not measured in game.
 

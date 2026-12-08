@@ -1356,6 +1356,7 @@ class MainFrame(ttk.Frame):
         tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
         tv.holder = holder
         self.sw_motor_tv = tv
+        tv.tip = HoverCard(tv, lambda unit: self.motor_card(unit, self.save))
         self.sw_motor_slots = []  # [(slot, name)] for the highlighted cars / buses
         self.sw_tvs["truck"].holder.pack(fill="x")
         self.sw_tv = self.sw_tvs["truck"]
@@ -1947,6 +1948,7 @@ class MainFrame(ttk.Frame):
         sb.pack(side="left", fill="y")
         tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
         self.motor_tv = tv
+        self.motor_tip = HoverCard(tv, self.motor_card)
         row = ttk.Frame(f)
         row.pack(anchor="w", pady=(8, 0))
         ttk.Label(row, text="Copies of each:").pack(side="left")
@@ -1988,6 +1990,22 @@ class MainFrame(ttk.Frame):
         self.motor_sell_btn.state(["!disabled"] if src is self.save else ["disabled"])
         self.fill_swap_motors()
         self.update_previews()
+
+    def motor_card(self, unit, s=None):
+        """Hover card for a car / bus: the same details as a truck's card."""
+        from .savegame import _plate_text
+        s = s or self.motor_src()
+        if s is None or unit not in s.doc:
+            return None
+        rows = [("Plate", _plate_text(s.doc[unit].get("license_plate")) or "-")]
+        status = fleet.motor_status(s, unit) if s is self.save else ""
+        if status:
+            rows.append(("Where", status))
+        rows += fleet.truck_details(s, unit, None)
+        rows.append(("Sells for", money(s.game, fleet.sale_values(s, [unit])[unit])))
+        w = max(len(k) for k, _ in rows) + 2
+        return "\n".join([f"{fleet.truck_name(s, unit)}   -   {money(s.game, s.price(unit))}", ""]
+                         + [f"{k + ':':<{w}}{v}" for k, v in rows])
 
     def fill_swap_motors(self):
         """The Swap parts tab's car / bus list (this save's)."""
