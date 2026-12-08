@@ -12,7 +12,7 @@ Tests: `python tests\test_core.py` (works on temp copies; all pass).
   buy/upgrade only garages that get a truck), plan_trailers, apply, validate.
 - `fleet_manager/storage.py` - finds profiles (Documents + Steam userdata/remote), backups to
   `backups\<game>\<profile>\<slot>\<time>\`, restore, refuses to write while the game runs.
-- `fleet_manager/cli.py` - text menu, Free mode only.
+- `fleet_manager/cli.py` - text menu (`python -m fleet_manager --text`), Free or Charge mode; caught up with the window 2026-12-07 (see "CLI catch-up").
 Facts confirmed while building: ATS parts also carry `refund`; garage status 6 = tiny (1 slot),
 3 = large (5); 2 = small is assumed, not yet seen. Garage slot i pairs vehicles[i] with drivers[i];
 the player's own seat is never filled. Not done yet: buses/cars.
@@ -292,7 +292,7 @@ Unlocks tab: each section says "Already ..." in green and greys its button when 
 - "One of each kind I own (N kinds among M trailers)" highlights one trailer per configuration (`fleet.one_of_each`); picking rows by hand unticks it.
 - Same kind = `fleet.trailer_config`: the data_path of every part of every coupled unit (colours, plates, wear, km ignored). ATS fleet test save: 145 trailers -> 17 kinds.
 - `Order.set_items` [(unit, price)]: `items`, `set_price`; count = placements x items; Charge mode pays each trailer's own price. `plan_trailers` takes one unit or a list.
-- CLI still copies one trailer at a time.
+- CLI still copies one trailer at a time (one template per order; the window can copy several kinds as a set).
 
 ## Bulk sell (trucks and trailers) - Sell tab
 - Sell tab: Trucks / Trailers toggle, multi-select list (same columns, sorting, hover card), buttons "Highlight all in ticked garages", "Highlight all", "Clear highlight". Nothing highlighted at start.
@@ -785,7 +785,13 @@ The game has NO used-trailer market. Researched (user's request) before building
   B-double cables -> bd_curtain) and back to reefer (TK A-360 added), 0 rule problems, reloads; ATS
   28 bottom dumpers vertical -> horizontal and back. Test: `test_trailer_body`. 431 checks pass.
 
-## Cabin and chassis swaps for trucks (started 2026-12-07 - research)
+## Mod check on copies inside one save (bug fix 2026-12-07)
+- User's ETS2 MaeLing: copied "your truck" (FH6 AH-133-EV, Reims) with Buy trucks; its paint fh6_xxl_0 is from the Frieren VOLVO FH5/FH6 Pack, which is not on in that profile (0 mods active). The app said nothing; in the game's configurator the copy showed "Missing MOD detected... eligible for a refund" and refunded the paint's 10,000.
+- Cause: `unknown_parts` skipped every part already used in the target save, so a copy inside one save was never checked.
+- Fix: `unknown_parts(source, target, ...)` with source is target checks every part not in the game's list. GUI: `copy_mod_needs` / `copy_mod_lines` use `order.source or self.save`; for this save nothing is shown when all its mods are on. The ModDialog moved from do_copy into `_apply` (`ask_mods`), so Buy trucks, Used trucks, Buy trailers, Used trailers and Copy from save all ask, and "Switch them on" queues the mods for Write save. Buy-tab previews show the MODS lines.
+- Test: in test_copy_from_save (same-save flag).
+
+## Cabin and chassis swaps for trucks (built 2026-12-07)
 - Defs: def/vehicle/truck/<model>/cabin/*.sii (accessory_cabin_data) and chassis/*.sii (accessory_chassis_data).
   - A cabin has suitable_for[] = the chassis it fits, and defaults[] = parts it comes with (door handles, mirrors, paint, interior, front fenders/intakes/logo...).
   - A chassis has defaults[] (its default cabin, paint, bumpers, fenders, mudflaps, side skirts, cables), tank_size, kerb_weight[] and powered_axle[] per axle.
@@ -794,4 +800,35 @@ The game has NO used-trailer market. Researched (user's request) before building
 - A chassis change can change the axle count (W900 8x6 -> 6x4 drops the rear axle at wheel offset 4) -> wheel units per axle must be added/removed, and wheels_wear[] / wheels_wear_unfixable[] are per wheel (VNL fleet trucks have them empty, W900 has 4).
   - It also breaks chassis-bound extras (W900 8x6 -> 6x4_100y: the triple fender, the long tank, the cables).
 - Hooked addons (vehicle_addon_accessory with slot_name/slot_hookup not 0: W900 cab flares, horns, top flares) hang on the cabin model's slots - a cabin change may leave them with no slot.
-- Waiting on in-game before/after saves from the user (as for body swaps) before building.
+- First in-game data (ETS2 MaeLing autosave + slots 4-6, 2026-12-07; diffed on copies):
+  - FH6 AH-133-EV (8x4, l2h3_8x4_aero, interior gt_xl_100y) -> its copy AH-902-EV changed in game to 6x2_taglift + l2h1_aero (l2h3_8x4_aero fits only the 8x4 chassis, so both had to change).
+  - FH5 BT-762-CA (l2h1) vs BT-283-CA (l2h2): cabin only.
+  - The game's rule = the trailer body swap rule:
+    - a part that no longer fits gets the new cabin's / chassis' default for that slot: interior gt_xl_100y -> slp_dyn, filter -> plastic_sleeper / plastic_h2, r_fender + sideskirt 8x -> 6x, trlr_cables 8x -> stock (cabin default);
+    - no default for that slot -> removed: decals fh16_xl (XL cabins only), intlight_bgr 100y_white (fits only the gt_xl_100y interior: a knock-on from the interior change);
+    - a default of the new cabin / chassis whose slot is EMPTY is added: r_chs_cover stock_6x + tank 6x4_small (6x2 chassis), decals globetrotter_h2 (l2h2 cabin);
+    - fitting parts stay even when the new part's default differs (bumper, mirror, logo kept).
+  - Axles: 8x4 (front 0+2, rear 0+2) -> 6x2 (front 0, rear 0+2): the 2nd front axle's wheel parts (f_* offset 2) were removed. wheels_wear[] / wheels_wear_unfixable[] kept their 4 entries.
+- ATS in-game data (profile testing001 autosave, 2026-12-07; copy in test_saves/ats_cab_swap): the user bought the base truck in each of 3 garages, then a cab-swapped one from the dealer configurator.
+  - Picking a cabin the chassis doesn't take: the game says "Accessory '860' is not compatible with '6x2 190" Midlift'. To install it, '6x2 190" Midlift' needs to be removed. Would you like to remove it?" -> Yes puts on THE NEW CABIN'S OWN DEFAULT CHASSIS (its defaults[] names one): VNL dc_190_6x2m -> 74_246_6x2m, W900 6x2_short -> 6x2_long, T680 day_179_6x4 -> s76_224_6x4. A chassis' defaults[] names a cabin too (used the other way round; FH 8x4 -> 6x2_taglift took l2h1_aero).
+  - Defaults CASCADE: every part that goes on brings its own defaults[] - the new interior brings its codrv_seat / roof_window (W900 cloth_gray -> s86_cloth_gray, daycab -> sleeper roof window), the new chassis its doorstep (aluminium_235b), the new sideskirt its tank (T680 short_165 -> long_220) and sideskirt bar (VNL aero_dc -> aero_74). The first default named for a slot wins.
+  - No default and nothing else: the part comes off (T680 cabflares day_slots1, VNL cabdefl standard_lights_dc - neither had any fitting alternative).
+  - Hooked addons that still fit stay with their slots (W900 cabflares shape01, slot_name/slot_hookup arrays unchanged on the sleeper).
+  - A NEW axle (W900 6x2_long -> 8x6_long): rear wheel units at offset 4 = copies of the last rear axle's (same tyre, disc, hub, nuts; paint_color copied). wheels_wear stays as it was.
+  - Configurator totals = the sum of the new truck's part prices (T680 $166,295, VNL $159,885 / $161,185 - all equal to the save's refunds). The configurator shows no refund line, so the owned-truck shop charge (new price - 60% of the old, paint nothing back) is assumed from the other part swaps, not checked for a cabin.
+  - Small unknowns: the W900's "Original price" in the configurator was 400 more than the save's part sum (121,925 vs 121,525; the T680 also 400) - something the dealer counts that the save doesn't hold. A paint that doesn't fit the new cabin with no paint default (VNL dc color10_a -> 74h): the app picks the same-named paint for the new cabin (color10_d) else the cheapest - not seen in game. A steered tag axle (DAF 6x2s, steerable_axle true false true) is counted as a rear axle - no save with one to check.
+- Built: fleet.CAB_SLOTS ("cabin", "chassis") in SWAP_SLOTS; plan_swap / swap_options / apply_swap hand them to plan_cab_swap / cab_options / _apply_cab. `_cab_verdict` (per distinct truck): new part; the other one of the pair if it no longer fits -> the new part's default; then loop: misfits -> default from the pool (cascading), interior / paint / required slots -> same name then cheapest, addons -> off; empty slots a pool default fits -> added. Axles from the parts map "axles" (front = leading steerable axles). `cab_extras` feeds the preview (gui.describe_cab).
+- Parts map: tools/build_price_table.py now keeps defaults[] for every truck part that has them (in "bodies", with the trailer ones) and "axles" {truck chassis: [front, rear]}. Rebuilt with --compat-only; the old entries were unchanged.
+- Checked part for part against the game: T680 day -> s76h, W900 day -> s86, W900 6x2_long -> 8x6_long (ATS); FH5 l2h1 -> l2h2, FH6 8x4 -> 6x2_taglift (ETS2 MaeLing - only the mod paint differs, which the game refunded as a missing mod). tests: test_cab_swap.
+
+## CLI catch-up (2026-12-07)
+- The text menu now has every tab of the window except editing the mod list: [1] Buy trucks, [2] Buy trailers, [3] garages, [4] Used trucks, [5] Used trailers, [6] Copy from save (pick a profile save or type a folder; same game; opened with the open save's tool), [7] Swap parts (trucks / trailers, every slot incl. body, cabin, chassis; axle and which-trailer pickers; extras listed as in the window), [8] Sell, [9] Drivers (pair + hire in garages, dismiss, relocate - only to garages with enough free seats), [O] Mods list (read-only: the profile's active mods and any queued to switch on), [U]/[A]/[C] unlocks, [B] Open bank, [M] Free/Charge, [W] write, [R] restore.
+- Buying / copying trucks asks "Hire a driver for each new truck?" (plan_drivers_for, as the window's tick box).
+- Every copy (buy, used, copy from save) gets the mod check: the code moved out of the window into `mods.copy_needs` / `mods.copy_lines` / `mods.copy_off` (the window keeps only its cache). Choice [E] switch them back on and copy / [C] copy without / [Q] cancel; [E] only when the save is in a profile folder. [W] reports the mods switched on in profile.sii and its backup.
+- Vehicle lists show the game's names (fleet.truck_name / trailer_name: "Kenworth W900 86" Studio Sleeper"), and the swap / sell pickers group identical vehicles (fleet.group_identical) or take every one in chosen garages ('g').
+- Bug fixed: output piped to a file used the Windows code page and crashed on 'Łódź' (UnicodeEncodeError); the CLI now writes UTF-8 when stdout isn't a console (errors='replace' on a console).
+- Tested on copies (ATS testing001, ETS2 MaeLing + a copy of its profile.sii): cabin / chassis swaps, sell, hire / dismiss / relocate, open bank, the mod check with switch-on (profile.sii got the Frieren pack), write + reload with no rule problems.
+
+## Stray profile folder "whitevamp472" (ATS, checked 2026-12-07)
+- game.log: "Invalid profile detected: whitevamp472" - the folder holds only save/1/game.sii.20261130-223454.bak, written by the OLD script scripting_folder/ats_fleet_editor.py (it saved game.sii.<time>.bak beside the save; same minute as the script file). Deleting the profile in game left that unknown file, so the folder stayed without profile.sii. Not the Fleet Manager: its backups go to backups\<game>\... only.
+- Folder deleted 2026-12-07 at the user's request (it held only that .bak).
