@@ -481,6 +481,7 @@ class UsedOffer:
     km: int
     wear: float         # worst worn-in (unfixable) wear, 0..1
     days_left: float    # until the offer expires (game days)
+    sell: int = 0       # what the game pays for it once bought (sell_value; the dealer's price is random)
 
 
 def _hexf(v):
@@ -512,7 +513,8 @@ def used_offers(save):
             wear = max([wear] + [_hexf(x) for x in v.get_array(k)])
         out.append(UsedOffer(name, tname, truck_name(save, tname), int(o.get("price", "0")),
                              save.price(tname), int(v.get("odometer", "0")), wear,
-                             (int(o.get("expiration_game_time", "0")) - now) / 1440))
+                             (int(o.get("expiration_game_time", "0")) - now) / 1440,
+                             sell_value(save, tname)))
     return out
 
 
@@ -736,6 +738,16 @@ def sell_value(save, unit):
     """What the game pays for a truck, trailer, car or bus: its price without the paint job, less
     km and wear (trailer_value)."""
     return trailer_value(save, unit)
+
+
+def sale_values(save, units):
+    """{unit: what it sells for}: sell_value, or 0 for one added free with this tool (ledger)."""
+    bought = ledger.lookup(save)
+    out = {}
+    for u in units:
+        rec = bought.get(ledger.plate_of(save, u))
+        out[u] = 0 if rec and rec[0] == "free" else sell_value(save, u)
+    return out
 
 
 def plan_sell(save, kind, units):

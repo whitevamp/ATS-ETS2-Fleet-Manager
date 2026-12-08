@@ -507,11 +507,12 @@ class MainFrame(ttk.Frame):
                 lambda e: self.load_mods() if nb.select() == str(self.mods_tab) else None, add="+")
         return nb
 
-    def template_tree(self, parent, kind, multi=None, height=9, src=None):
-        """A vehicle list. src: a function returning the SaveGame it lists (default: this save)."""
+    def template_tree(self, parent, kind, multi=None, height=9, src=None, sells=False):
+        """A vehicle list. src: a function returning the SaveGame it lists (default: this save).
+        sells: add a "Sells for" column (what the game pays for each)."""
         box = ttk.Frame(parent)
         box.pack(fill="x")
-        cols = ("model", "price", "garage", "plate")
+        cols = ("model", "price", "value", "garage", "plate") if sells else ("model", "price", "garage", "plate")
         # trailers: Ctrl/Shift-click to pick several, copied as one set
         explicit_multi = multi is not None
         if multi is None:
@@ -530,7 +531,14 @@ class MainFrame(ttk.Frame):
         tv.auto_pick = not multi or kind == "trailer"  # Sell lists start with nothing highlighted
         tv.titles = {"model": "Truck" if kind == "truck" else "Trailer", "price": "Price",
                      "garage": "Parked in", "plate": "Plate"}
-        for c, w, a in (("model", 220, "w"), ("price", 110, "e"), ("garage", 110, "w"), ("plate", 110, "w")):
+        if sells:
+            tv.titles = {"model": tv.titles["model"], "price": "Price", "value": "Sells for",
+                         "garage": "Parked in", "plate": "Plate"}
+        tv.sells = sells
+        for c, w, a in (("model", 220, "w"), ("price", 110, "e"), ("value", 110, "e"), ("garage", 110, "w"),
+                        ("plate", 110, "w")):
+            if c not in cols:
+                continue
             tv.heading(c, text=tv.titles[c], command=lambda c=c: self.sort_templates(tv, kind, c))
             tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
         tv.sort_col, tv.sort_desc = None, False  # None: the save's order (pinned rows first)
@@ -677,9 +685,12 @@ class MainFrame(ttk.Frame):
             self.tpl_rows[kind] = tv.rows
         namer = fleet.truck_name if kind == "truck" else fleet.trailer_name
         names = {t.unit: namer(sv, t.unit) for t in listed}
+        sells = getattr(tv, "sells", False)
+        value = fleet.sale_values(sv, [t.unit for t in listed]) if sells else {}
         col = tv.sort_col
         if col:
             key = {"model": lambda t: names[t.unit].lower(), "price": lambda t: t.price,
+                   "value": lambda t: value.get(t.unit, 0),
                    "garage": lambda t: (t.garage or "").lower(), "plate": lambda t: (t.plate or "").lower()}[col]
             pinned = [t for t in listed if t.role]
             rest = sorted((t for t in listed if not t.role), key=key, reverse=tv.sort_desc)
@@ -692,10 +703,14 @@ class MainFrame(ttk.Frame):
             rec = bought.get(ledger.plate_of(sv, t.unit)) if bought else None
             return bool(rec and rec[0] == "free")
 
+        def vals(*v):  # (model, price, [value,] garage, plate)
+            return v if sells else v[:2] + v[3:]
+
         def row(t, parent=""):
             tag = t.role or ("added free" if is_free(t) else "")
             model = names[t.unit] + (f"   ({tag})" if tag else "")
-            tv.insert(parent, "end", iid=t.unit, values=(model, money(sv.game, t.price), t.garage, t.plate))
+            worth = "-" if t.role else money(sv.game, value.get(t.unit, 0))  # yours / in use: never sold
+            tv.insert(parent, "end", iid=t.unit, values=vals(model, money(sv.game, t.price), worth, t.garage, t.plate))
 
         if getattr(tv, "grouped", False) and self.group_var(kind).get():
             pinned = [t for t in listed if t.role]       # your truck / last driven stay on their own
@@ -711,8 +726,11 @@ class MainFrame(ttk.Frame):
                 where = {m.garage for m in members if m.garage}
                 free = sum(is_free(m) for m in members)
                 model = f"{names[first.unit]}   x{len(members)}" + (f"   ({free} added free)" if free else "")
-                tv.insert("", "end", iid=gid, open=False, values=(
-                    model, money(sv.game, first.price),
+                vs = [value.get(m.unit, 0) for m in members]
+                worth = (money(sv.game, vs[0]) if min(vs) == max(vs) else
+                         f"{money(sv.game, min(vs))} - {money(sv.game, max(vs))}") if sells else ""
+                tv.insert("", "end", iid=gid, open=False, values=vals(
+                    model, money(sv.game, first.price), worth,
                     f"{len(where)} garages" if len(where) > 1 else next(iter(where), ""),
                     f"{len(members)} {'trucks' if kind == 'truck' else 'trailers'}"))
                 for m in members:
@@ -758,9 +776,11 @@ class MainFrame(ttk.Frame):
         box = ttk.Frame(f)
         box.pack(fill="x")
         dist = "Miles" if self.save.game == "ATS" else "Km"
-        cols = (("model", 290, "Truck", "w"), ("price", 100, "Used price", "e"), ("new", 100, "New price", "e"),
-                ("km", 90, dist, "e"), ("wear", 70, "Wear", "e"), ("left", 110, "Offer ends in", "e"))
+        cols = (("model", 230, "Truck", "w"), ("price", 95, "Used price", "e"), ("sell", 95, "Sells for", "e"),
+                ("new", 100, "New price", "e"), ("km", 80, dist, "e"), ("wear", 60, "Wear", "e"),
+                ("left", 110, "Offer ends in", "e"))
         tv = ttk.Treeview(box, columns=[c[0] for c in cols], show="headings", height=9, selectmode="browse")
+        tv.tag_configure("deal", foreground="#1a7f1a")
         self.used_headings = {c: t for c, _, t, _ in cols}
         self.used_sort, self.used_desc = "left", False   # default: offers ending soonest first
         for c, w, t, a in cols:
@@ -773,8 +793,10 @@ class MainFrame(ttk.Frame):
         tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
         self.used_tv = tv
         self.used_tip = HoverCard(tv, self.used_card)
-        ttk.Label(f, text="Hover over a truck for its details (engine, gearbox, tank, part wear).",
-                  foreground="#666").pack(anchor="w")
+        ttk.Label(f, text="Hover over a truck for its details (engine, gearbox, tank, part wear). Sells for = what "
+                          "the game pays for it once it is yours; the dealer's prices go up and down at random, so "
+                          "green ones sell for more than they cost.",
+                  foreground="#666", wraplength=int(640 * S), justify="left").pack(anchor="w")
         ttk.Label(f, text="2. How many, and how", style="Head.TLabel").pack(anchor="w", pady=(10, 2))
         self.used_mode = tk.StringVar(value="count")
         self.used_count = tk.IntVar(value=1)
@@ -801,8 +823,9 @@ class MainFrame(ttk.Frame):
         tv, s = self.used_tv, self.save
         keep = tv.selection()
         tv.delete(*tv.get_children())
-        key = {"model": lambda o: o.model, "price": lambda o: o.price, "new": lambda o: o.new_price,
-               "km": lambda o: o.km, "wear": lambda o: o.wear, "left": lambda o: o.days_left}[self.used_sort]
+        key = {"model": lambda o: o.model, "price": lambda o: o.price, "sell": lambda o: o.sell,
+               "new": lambda o: o.new_price, "km": lambda o: o.km, "wear": lambda o: o.wear,
+               "left": lambda o: o.days_left}[self.used_sort]
         offers = sorted(sorted(fleet.used_offers(s), key=lambda o: o.model), key=key, reverse=self.used_desc)
         for c, t in self.used_headings.items():
             arrow = (" ▼" if self.used_desc else " ▲") if c == self.used_sort else ""
@@ -810,8 +833,9 @@ class MainFrame(ttk.Frame):
         for o in offers:
             d =f"{round(o.km * 0.621371):,}" if s.game == "ATS" else f"{o.km:,}"
             left = "ended" if o.days_left <= 0 else f"{o.days_left:.1f} game days"
-            tv.insert("", "end", iid=o.offer, values=(o.model, money(s.game, o.price), money(s.game, o.new_price),
-                                                      d, f"{o.wear:.0%}", left))
+            tv.insert("", "end", iid=o.offer, values=(o.model, money(s.game, o.price), money(s.game, o.sell),
+                                                      money(s.game, o.new_price), d, f"{o.wear:.0%}", left),
+                      tags=("deal",) if o.sell > o.price else ())
         if keep and tv.exists(keep[0]):
             tv.selection_set(keep[0])
 
@@ -1210,8 +1234,10 @@ class MainFrame(ttk.Frame):
         self.ut_tv = tv
         self.ut_offers = {}
         self.ut_tip = HoverCard(tv, self.used_trailer_card)
-        ttk.Label(f, text="Hover over a trailer for its details (body, axles, wear, sell value, restore price).",
-                  foreground="#666").pack(anchor="w")
+        ttk.Label(f, text="Hover over a trailer for its details (body, axles, wear, sell value, restore price). "
+                          "The game has no used trailers, so these are priced at what the game pays when you "
+                          "sell one: they sell back for what they cost.",
+                  foreground="#666", wraplength=int(640 * S), justify="left").pack(anchor="w")
         ttk.Label(f, text="2. How many", style="Head.TLabel").pack(anchor="w", pady=(10, 2))
         row = ttk.Frame(f)
         row.pack(anchor="w")
@@ -1803,7 +1829,7 @@ class MainFrame(ttk.Frame):
         self.sell_tvs = {}
         for kind in ("truck", "trailer"):
             holder = ttk.Frame(self.sell_box)
-            self.sell_tvs[kind] = self.template_tree(holder, kind, multi=True, height=12)
+            self.sell_tvs[kind] = self.template_tree(holder, kind, multi=True, height=12, sells=True)
             self.sell_tvs[kind].holder = holder
         self.sell_tvs["truck"].holder.pack(fill="x")
         row = ttk.Frame(f)
@@ -1905,10 +1931,11 @@ class MainFrame(ttk.Frame):
         )).pack(anchor="w", pady=(4, 4))
         box = ttk.Frame(f)
         box.pack(fill="x")
-        cols = ("kind", "model", "price", "plate", "status")
+        cols = ("kind", "model", "price", "value", "plate", "status")
         tv = ttk.Treeview(box, columns=cols, show="headings", height=10, selectmode="extended")
-        for c, title, w, a in (("kind", "Type", 50, "w"), ("model", "Vehicle", 260, "w"),
-                               ("price", "Price", 100, "e"), ("plate", "Plate", 90, "w"),
+        for c, title, w, a in (("kind", "Type", 50, "w"), ("model", "Vehicle", 240, "w"),
+                               ("price", "Price", 100, "e"), ("value", "Sells for", 100, "e"),
+                               ("plate", "Plate", 90, "w"),
                                ("status", "", 130, "w")):
             tv.heading(c, text=title)
             tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
@@ -1946,10 +1973,12 @@ class MainFrame(ttk.Frame):
         tv.delete(*tv.get_children())
         if src is not None:
             from .savegame import _plate_text
-            for u, kind in fleet.owned_motors(src):
+            motors = fleet.owned_motors(src)
+            value = fleet.sale_values(src, [u for u, _ in motors])
+            for u, kind in motors:
                 status = fleet.motor_status(src, u) if src is self.save else ""
                 tv.insert("", "end", iid=u, values=(kind.capitalize(), fleet.truck_name(src, u),
-                                                    money(src.game, src.price(u)),
+                                                    money(src.game, src.price(u)), money(src.game, value[u]),
                                                     _plate_text(src.doc[u].get("license_plate")), status))
             sel = [u for u in keep if tv.exists(u)]
             if sel:

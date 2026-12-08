@@ -232,7 +232,8 @@ Used prices run ~75-110% of new (game's own prices; some cost more than new).
 - **As new**: new price, 0 km / no wear (normal clone); the offer stays.
 - Empty plates get a new one in the player's format (`Cloner.plate_sample`: own trucks, buses,
   trailers, then any plate in the save).
-- ATS distance is shown in miles = odometer x 0.621371, assuming the save stores km (not checked).
+- ATS distance is shown in miles = odometer x 0.621371; the save stores km (checked 2026-12-08: the game's
+  used dealer shows the Mack Pinnacle at 22,310 mi, the save has 35,905 km).
 Tests: test_used (ATS Decrypted_current, ETS2 slot4).
 Headings sort (click again = reverse); default "Offer ends in", soonest first (user's idea).
 Used trailers: built 2026-12-06, see "Used trailers + trailer value" below.
@@ -925,7 +926,24 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
   x (1 - km / 1,250,000) - 2 x worn-in wear x price of the engine / transmission / chassis / cabin
   parts (WEAR_PARTS["vehicle"]); wheel wear doesn't count. Least squares on the 4: km limit
   1,252,400, wear factor 1.997 - so 1,250,000 and 2 (the trailer figures) kept; app 14-23 under.
-- Repairable wear for trucks assumed x 1 like trailers (not checked). ATS not checked (assumed same).
+- Repairable wear for trucks assumed x 1 like trailers (not checked).
+- ATS checked too (user, 2026-12-08, testing001, 4 used trucks bought at the dealer):
+
+  | truck | km (mi) | paid | game sells for | app (rule) |
+  |---|---|---|---|---|
+  | Mack Pinnacle Day Cab | 35,905 (22,310) | 89,620 | 108,466 | 108,446 |
+  | Freightliner Cascadia 2019 Day Cab | 59,665 (37,074) | 108,503 | 103,266 | 103,250 |
+  | Kenworth T680 2014 Day Cab | 5,960 (3,703) | 91,092 | 107,684 | 107,270 |
+  | Kenworth W900 Day Cab | 31,761 (19,735) | 100,363 | 106,308 | 105,897 |
+
+  Mack and Cascadia fit like the ETS2 trucks (+16..20). The two Kenworths are ~$410 short.
+  OPEN: not found. Every Kenworth part price in the save = the def in dlc_kenworth_*.scs (all 59
+  checked; the 7 W900 parts not found are packed in .sui files); wear and km look like the others';
+  nothing changed between buying and the sell check. Taking off the ~19 everyone shares, the gap
+  is ~400 before the km cut in both = like a part that doesn't wear, worth ~400 more to the game.
+  A new Kenworth sold at 0 km matched exactly (T680 76" Sleeper 161,795), so it shows up only with
+  km / wear. Per-part least squares on all 8 doesn't fit better (residuals up to 62).
+  Idea to check: a used Kenworth with repairable damage 0 vs a new Kenworth driven a little.
 - Game-bought used trucks are saved like the app's copies: km and worn-in wear kept, every part
   refund 0. The garage list shows 0 km for them (user saw it), but the value uses the odometer.
 - Dealer prices are random: 45 offers run 0.74-1.14 x the value without paint, unrelated to km /
@@ -935,3 +953,17 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
 - Predicted, not checked: app-bought ETS2 Scania R Normal Roof (99,536 km) EUR 105,095; ATS Volvo
   VNL 2014 300 (97,284 km) - see the app's Sell tab.
 - Test: test_used checks a used truck's sell value against the rule (with wear).
+
+## "Sells for" columns (built 2026-12-08)
+- fleet.sale_values(save, units) -> {unit: value}: sell_value, 0 for ledger "free" (same as plan_sell;
+  test_sell checks they agree). UsedOffer.sell = sell_value(offer truck) (used_offers).
+- Window: Sell tab lists (template_tree(sells=True): column "value" between Price and Parked in;
+  your / in-use vehicles show "-"; a group row shows one figure or "min - max"; sortable);
+  Used trucks (column "Sells for" after Used price; rows where sell > price in green, tag "deal");
+  Cars & buses ("Sells for" after Price). Used trailers: no column - the app's used price IS the
+  sell value; a note under the list says so.
+- CLI: used-truck list has "sells for" (+ "<- sells for more"), the car / bus list too.
+- Checked on copies of the 2026-12-07 backups (ETS2 MaeLing, ATS testing001): the window shows the
+  same figures the game gave for the user's 8 used trucks (+-25, Kenworths ~410 under - open).
+  Tests: test_used (offer.sell), test_sell (sale_values = plan_sell).
+

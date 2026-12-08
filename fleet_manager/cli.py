@@ -324,11 +324,14 @@ def buy_used(save, state):
         return
     ats = save.game == "ATS"
     print(f"\n  Used trucks for sale:")
-    print(f"  {'#':>4}  {'model':<28}{'used price':>14}{'new price':>14}{'miles' if ats else 'km':>10}{'wear':>6}  ends in")
+    print(f"  {'#':>4}  {'model':<28}{'used price':>14}{'sells for':>14}{'new price':>14}{'miles' if ats else 'km':>10}"
+          f"{'wear':>6}  ends in")
     for i, o in enumerate(offers, 1):
         d = round(o.km * 0.621371) if ats else o.km
-        print(f"  {i:>4}  {o.model[:27]:<28}{money(save, o.price):>14}{money(save, o.new_price):>14}{d:>10,}"
-              f"{o.wear:>6.0%}  {o.days_left:.1f} game days")
+        print(f"  {i:>4}  {o.model[:27]:<28}{money(save, o.price):>14}{money(save, o.sell):>14}"
+              f"{money(save, o.new_price):>14}{d:>10,}{o.wear:>6.0%}  {o.days_left:.1f} game days"
+              + ("   <- sells for more" if o.sell > o.price else ""))
+    print("  (sells for = what the game pays once it is yours; the dealer's prices are random)")
     n = ask_int("Which used truck", 0, len(offers), allow=("q",))
     if n in ("q", 0):
         return
@@ -614,11 +617,13 @@ def list_motors(save, here=True):
     ms = fleet.owned_motors(save)
     if not ms:
         return ms
-    print(f"  {'#':>4}  {'type':<5}{'vehicle':<38}{'price':>14}  {'plate':<12}")
+    print(f"  {'#':>4}  {'type':<5}{'vehicle':<38}{'price':>14}{'sells for':>14}  {'plate':<12}")
+    value = fleet.sale_values(save, [u for u, _ in ms])
     for i, (u, k) in enumerate(ms, 1):
         status = fleet.motor_status(save, u) if here else ""
         from .savegame import _plate_text
-        print(f"  {i:>4}  {k:<5}{fleet.truck_name(save, u)[:37]:<38}{money(save, save.price(u)):>14}  "
+        print(f"  {i:>4}  {k:<5}{fleet.truck_name(save, u)[:37]:<38}{money(save, save.price(u)):>14}"
+              f"{money(save, value[u]):>14}  "
               f"{_plate_text(save.doc[u].get('license_plate')):<12}{'   <- ' + status if status else ''}")
     return ms
 

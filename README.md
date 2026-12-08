@@ -214,6 +214,9 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 - Buy one **as it is**: the used price, keeping its km and wear. The offer is removed from
   the market, as when you buy it in the game.
 - Or buy it **as new**: the new price, 0 km and no wear. The offer stays.
+- A **Sells for** column shows what the game would pay for each truck once it is yours. The
+  dealer's prices go up and down at random, so some trucks sell for more than they cost.
+  Those are shown in **green**.
 - The same count choices and driver hiring as Buy trucks.
 
 ### Buy trailers
@@ -230,7 +233,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 ### Used trailers
 
 - The game has no used trailer market, so the app makes its own offers in **km bands**,
-  with matching wear and lower prices.
+  with matching wear and lower prices. Each one is priced at what the game pays when you
+  sell it, so it sells back for what it cost.
 
 ### Copy from save
 
@@ -297,11 +301,14 @@ Change parts on many vehicles at once.
 
 - **Bulk sell** trucks or trailers. Highlight them by hand, or highlight everything in the
   ticked garages.
+- A **Sells for** column shows what each one would sell for. A group of identical vehicles
+  shows a range when their km or wear differ.
 - A clear red warning dialog appears before selling. Cancel is the default button.
 - Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
   12,500 km, less worn-in wear on the engine, gearbox, chassis and cabin (trailers: chassis
-  and body). Checked in game on new and used trucks and trailers; within about 25 of the
-  game's figure.
+  and body). Checked in game on new and used trucks and trailers in both games: usually
+  within about 25 of the game's figure. Used Kenworth trucks come out about $400 under,
+  and the reason isn't known yet.
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
   can't be turned into money. Anything bought in Charge mode sells for what the game pays
@@ -318,6 +325,7 @@ Change parts on many vehicles at once.
   same mod check as other copies.
 - Prices are the sum of the parts, the same figure the game charges (checked in game).
 - **Sell** them for what the game pays: the price without the paint job (checked in game).
+  The list has a **Sells for** column.
   The car or bus parked on the map is never sold.
 - **Change their parts** on the *Swap parts* tab (choose Cars / Buses there).
 

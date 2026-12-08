@@ -301,6 +301,8 @@ def test_purchase_record(work):
     o = fleet.plan_sell(s, "truck", free + paid + [tpl.unit])
     v = dict(o.units)
     check(v[free[0]] == 0 and o.record[free[0]] == "free", "free truck (not written yet) sells for 0")
+    sv = fleet.sale_values(s, free + paid + [tpl.unit])
+    check(sv == v, "Sells for column = what plan_sell pays")
     check(v[paid[0]] == fleet.sell_value(s, paid[0]) and o.record[paid[0]] == "paid",
           "charged truck sells for what the game pays")
     check(v[tpl.unit] == fleet.sell_value(s, tpl.unit) and tpl.unit not in o.record,
@@ -1094,6 +1096,7 @@ def test_used(work):
         base = fleet.validate(s)
         offers = fleet.used_offers(s)
         check(len(offers) > 5, f"{len(offers)} offers on the market")
+        check(all(o.sell == fleet.sell_value(s, o.truck) > 0 for o in offers), "each offer shows what it sells for")
         o = offers[0]
         src_truck = s.doc[o.truck]
         garages = [g.name for g in s.garages() if not g.owned][:1]
