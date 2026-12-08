@@ -1108,7 +1108,7 @@ class MainFrame(ttk.Frame):
     def copy_mod_needs(self, order):
         """mods.copy_needs for this order (cached; the installed-mod scan once per game)."""
         src = order.source or self.save
-        unk = fleet.unknown_parts(src, self.save, [u for u, _ in order.items])
+        unk = fleet.unknown_parts(src, self.save, [u for u, _ in order.items], every=True)
         if not unk:
             return None
         key = (id(src), tuple(sorted(unk)))

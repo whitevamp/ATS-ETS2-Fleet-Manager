@@ -350,6 +350,7 @@ def apply(save, order, cloner=None, charge=False):
         if missing:
             raise ValueError(f"not enough money: {missing:,} short")
     cloner = cloner or Cloner(save)
+    save._used_paths_cache = None      # new units bring their parts: rebuild on next ask
     for g in order.buy + order.upgrade:
         _own_as_large(doc, g)
     pl = save.player
@@ -1604,7 +1605,7 @@ def _used_paths(save):
     return save._used_paths_cache
 
 
-def unknown_parts(source, target, units):
+def unknown_parts(source, target, units, every=False):
     """{part file: [source units using it]} for parts of `units` (with their coupled trailers)
     that the target can't be sure to have: not in the game's own part list (base game + the DLC
     extracted for the price table) and not used by anything in the target save. Such parts most
@@ -1613,10 +1614,12 @@ def unknown_parts(source, target, units):
     Copying inside one save (source is target): every part not in the game's list counts, since
     the template itself may carry a part from a mod that has since been switched off (found on
     the user's ETS2 MaeLing: an FH6 with the Frieren pack's paint - the game refunded it as a
-    "Missing MOD")."""
+    "Missing MOD").
+    every=True: parts the target already uses count too (mods.copy_needs - the target's own trucks
+    may use a mod that is switched off now; it drops the ones no installed mod has)."""
     from .savegame import part_prices
     known = part_prices(target.game)
-    used = set() if source is target else _used_paths(target)
+    used = set() if source is target or every else _used_paths(target)
     out = {}
     doc = source.doc
     for unit in units:
@@ -2201,6 +2204,7 @@ def apply_swap(save, order, charge=False):
     when the new parts are cheaper). Returns the number of trucks changed."""
     if charge and order.total > save.money:
         raise ValueError(f"not enough money: {order.total - save.money:,} short")
+    save._used_paths_cache = None      # the parts in use change: rebuild on next ask
     if order.slot == BODY_SLOT:
         return _apply_body(save, order, charge)
     if order.slot in CAB_SLOTS:

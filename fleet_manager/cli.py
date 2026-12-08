@@ -138,14 +138,55 @@ def pick_template(save, kind):
     return ts[n - 1]
 
 
+def pick_trailers(save):
+    """One trailer or several (copied together as a set into each garage): numbers and ranges,
+    or 'each' for one of every kind you own. Returns [Template] ([] = cancel)."""
+    ts = save.templates("trailer")
+    if not ts:
+        print("\n  This save has no trailers to copy. Buy and configure one in the game first.")
+        return []
+    print("\n  Your trailers (pick one, or several to copy them together into each garage):")
+    print(f"  {'#':>4}  {'model':<34}{'price':>16}  {'garage':<18}{'plate'}")
+    for i, x in enumerate(ts, 1):
+        print(f"  {i:>4}  {vehicle_name(save, x)[:33]:<34}{money(save, x.price):>16}  {x.garage[:17]:<18}"
+              f"{x.plate}{f'   <- {x.role}' if x.role else ''}")
+    print("  Numbers and ranges (1,3-5), or 'each' = one of every kind you own.")
+    while True:
+        s = ask("Which trailer(s)", "q").lower()
+        if s in ("q", "0", ""):
+            return []
+        if s == "each":
+            picked = [x for x, _ in fleet.one_of_each(save, ts)]
+            print(f"  {len(picked)} kind(s): " + ", ".join(vehicle_name(save, x) for x in picked[:6])
+                  + (" ..." if len(picked) > 6 else ""))
+            return picked
+        idx, ok = [], True
+        for tok in s.replace(",", " ").split():
+            if "-" in tok and all(x.isdigit() for x in tok.split("-", 1)):
+                a, b = map(int, tok.split("-", 1))
+                idx += list(range(min(a, b), max(a, b) + 1))
+            elif tok.isdigit():
+                idx.append(int(tok))
+            else:
+                ok = False
+        idx = [i for i in dict.fromkeys(idx) if 1 <= i <= len(ts)]
+        if ok and idx:
+            return [ts[i - 1] for i in idx]
+        print("  Not understood.")
+
+
 def show_order(save, order, cities):
     from collections import Counter
     if order.kind == "truck":
         per = Counter(g for g, _ in order.placements)
     else:
         per = Counter(order.placements)
-    print(f"\n  Order: {order.count} x {order.kind}  ({money(save, order.unit_price)} each, "
-          f"value {money(save, order.total)})")
+    if len(order.items) > 1:
+        print(f"\n  Order: {order.count} trailers - a set of {len(order.items)} per garage "
+              f"({money(save, order.set_price)} a set, value {money(save, order.total)})")
+    else:
+        print(f"\n  Order: {order.count} x {order.kind}  ({money(save, order.unit_price)} each, "
+              f"value {money(save, order.total)})")
     for g, n in per.items():
         extra = " (buy as large)" if g in order.buy else " (upgrade to large)" if g in order.upgrade else ""
         print(f"    {cities[g]:<22} +{n}{extra}")
@@ -153,7 +194,7 @@ def show_order(save, order, cities):
         n = order.shortfall
         print(f"  {n} {order.kind}{'s' if n != 1 else ''} {'don' if n != 1 else 'doesn'}'t fit "
               "in the chosen garages!")
-    _, from_defs, unknown = save.price_detail(order.template)
+    _, from_defs, unknown = (order.source or save).price_detail(order.template)
     if from_defs and not order.used_offer:
         print(f"  (Price from the game's part list: {from_defs} part(s) have no price in the save.)")
     if unknown:
@@ -307,8 +348,8 @@ def buy_used(save, state):
 
 
 def buy_trailers(save, state):
-    t = pick_template(save, "trailer")
-    if not t:
+    picked = pick_trailers(save)
+    if not picked:
         return
     gs = sorted_garages(save)
     show_garages(save, gs)
@@ -316,18 +357,20 @@ def buy_trailers(save, state):
     per = ask_int("How many per garage?", 1, 1000)
     buy = any(not g.owned for g in chosen) and ask_yes("Buy the chosen garages you don't own (as large)?")
     names = [g.name for g in chosen]
-    order = fleet.plan_trailers(save, t.unit, names, per, buy)
+    units = [x.unit for x in picked] if len(picked) > 1 else picked[0].unit
+    order = fleet.plan_trailers(save, units, names, per, buy)
     if order.region_skipped:
         print(f"  {len(order.region_skipped)} of the chosen garages are outside the countries this trailer set is"
               f" allowed in ({order.region_skipped[0][1]}).\n  It drives fine there, but the game won't let you"
               " change its parts in those garages.")
         if ask_yes("Put it in those garages anyway?"):
-            order = fleet.plan_trailers(save, t.unit, names, per, buy, outside_region=True)
+            order = fleet.plan_trailers(save, units, names, per, buy, outside_region=True)
     if not order.count:
         print("  None of the chosen garages can take it (not owned, or outside its countries).")
         return
     show_order(save, order, {g.name: g.label for g in gs})
-    confirm_and_apply(save, state, order, f"{vehicle_name(save, t)} trailers")
+    label = f"{vehicle_name(save, picked[0])} trailers" if len(picked) == 1 else f"trailers ({len(picked)} kinds)"
+    confirm_and_apply(save, state, order, label)
 
 
 def buy_used_trailers(save, state):
@@ -387,9 +430,10 @@ def copy_from_save(save, state):
         print(f"  Could not open it: {e}")
         return
     kind = "truck" if ask("Copy [T]rucks or t[R]ailers", "t").lower().startswith("t") else "trailer"
-    t = pick_template(src, kind)
-    if not t:
+    picked = [pick_template(src, kind)] if kind == "truck" else pick_trailers(src)
+    if not picked or not picked[0]:
         return
+    t = picked[0]
     gs = sorted_garages(save)
     show_garages(save, gs)
     chosen = select_garages(save, gs)
@@ -402,13 +446,15 @@ def copy_from_save(save, state):
     else:
         per = ask_int("How many per garage?", 1, 1000)
         buy = any(not g.owned for g in chosen) and ask_yes("Buy the chosen garages you don't own (as large)?")
-        order = fleet.plan_trailers(save, t.unit, names, per, buy, source=src)
+        units = [x.unit for x in picked] if len(picked) > 1 else t.unit
+        order = fleet.plan_trailers(save, units, names, per, buy, source=src)
     if not order.count:
         print("  Nothing fits in the chosen garages.")
         return
     show_order(save, order, {g.name: g.label for g in gs})
     ask_drivers(save, order)
-    confirm_and_apply(save, state, order, f"{vehicle_name(src, t)} {kind}s (from another save)")
+    what = f"{vehicle_name(src, t)} {kind}s" if len(picked) == 1 else f"trailers ({len(picked)} kinds)"
+    confirm_and_apply(save, state, order, f"{what} (from another save)")
 
 
 def choose_vehicles(save, kind):

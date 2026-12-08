@@ -114,7 +114,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Changing the mod list itself is window-only; the text menu can show it. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -241,6 +241,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   - It finds which installed mod holds each of those parts.
   - It offers to **switch those mods on** for this profile, or to copy without them, or to
     cancel.
+  - This also catches a mod part this save already uses when that mod is now off (for
+    example an earlier copy of the same truck).
   - DLC can't be switched on by the app. It warns you instead.
 - Garage buying and driver hiring work as on the buy tabs.
 

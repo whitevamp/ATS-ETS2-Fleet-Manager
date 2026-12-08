@@ -578,6 +578,11 @@ def test_copy_from_save(work):
           "copying inside one save: the template's own mod parts are flagged too (mod may be off now)")
     trucks0 = len(s.player.get_array("trucks"))
     made = fleet.apply(s, order, charge=False)
+    again = fleet.unknown_parts(src, s, [t800])
+    check(not any("t800" in k for k in again), "once copied, the plain check skips parts this save uses")
+    every = fleet.unknown_parts(src, s, [t800], every=True)
+    check(any("t800" in k for k in every),
+          "every=True still lists them (this save's own copies may use a mod that is off now)")
     check(len(s.player.get_array("trucks")) == trucks0 + 2, "+2 trucks")
     check(all(m in s.doc for m in made), "copies live in this save")
     dbl = next(t.unit for t in src.templates("trailer") if len(chain(src.doc, t.unit)) > 1)

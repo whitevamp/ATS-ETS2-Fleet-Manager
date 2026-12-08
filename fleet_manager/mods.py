@@ -1281,10 +1281,13 @@ def copy_needs(save, source, units, installed=None, unknown=None):
     [paths in no installed mod], 'entries': {key: 'key|name'}, 'on': keys already on (or queued)
     in this profile, 'queued': keys queued by this app, 'profile': profile folder or None}.
     A copy inside this save is checked too: the vehicle may carry a part from a mod that is switched
-    off now (the game then refunds it as a "Missing MOD")."""
+    off now (the game then refunds it as a "Missing MOD").
+    From another save, parts this save's own vehicles already use count too (its mod may be off
+    now); one of those that no installed mod has is left out - this save uses it fine (most likely
+    a DLC part the game's part list lacks)."""
     from . import fleet
     src = source or save
-    unk = unknown if unknown is not None else fleet.unknown_parts(src, save, units)
+    unk = unknown if unknown is not None else fleet.unknown_parts(src, save, units, every=True)
     if not unk:
         return None
     game = save.game
@@ -1293,6 +1296,12 @@ def copy_needs(save, source, units, installed=None, unknown=None):
     src_deps, my_deps = deps_of(src), deps_of(save)
     prefer = [k for k in src_deps if k not in my_deps] + list(src_deps)
     found, missing = find_mods(game, list(unk), prefer, installed)
+    if source is not None and missing:
+        used = fleet._used_paths(save)
+        missing = [p for p in missing if p not in used]
+        unk = {p: v for p, v in unk.items() if p not in used or any(p in ps for ps in found.values())}
+        if not unk:
+            return None
     entries = {k: src_deps.get(k) or f"{k}|{mod_name(installed[k])}" for k in found}
     prof = profile_dir(save)
     on = {e.split("|", 1)[0] for e in (active_mods(prof, save.tool) if prof else [])}

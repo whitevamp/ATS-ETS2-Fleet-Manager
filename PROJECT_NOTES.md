@@ -832,3 +832,13 @@ The game has NO used-trailer market. Researched (user's request) before building
 ## Stray profile folder "whitevamp472" (ATS, checked 2026-12-07)
 - game.log: "Invalid profile detected: whitevamp472" - the folder holds only save/1/game.sii.20261130-223454.bak, written by the OLD script scripting_folder/ats_fleet_editor.py (it saved game.sii.<time>.bak beside the save; same minute as the script file). Deleting the profile in game left that unknown file, so the folder stayed without profile.sii. Not the Fleet Manager: its backups go to backups\<game>\... only.
 - Folder deleted 2026-12-07 at the user's request (it held only that .bak).
+
+## Mod check across saves: parts this save already uses (bug fix 2026-12-07)
+- Gap: on Copy from save, `unknown_parts` skipped every part the TARGET save already used ("it has it, so its mod must be on"). Not true when this save's own copies use a mod that is off now: MaeLing (Frieren pack off) copying AH-133-EV from maeling_auto said nothing, because MaeLing already held a copy with the fh6_xxl_0 paint.
+- Fix: `unknown_parts(..., every=True)` lists them anyway; `mods.copy_needs` (window and CLI) uses it and, after `find_mods`, drops the target-used parts that no installed mod holds (those are most likely DLC / old game parts the save is fine with, so no new noise). A target-used part that IS in an installed mod gets the normal "NOT on in this profile" line and switch-on offer.
+- Also fixed: `_used_paths` is cached on the save and was never cleared, so after a copy or a part swap the list was stale (a 2nd copy in the same session could flag parts the 1st brought in). `fleet.apply` and `apply_swap` now clear it.
+- Checked on a copy of MaeLing's profile: AH-133-EV now shows the Frieren pack with switch-on; AH-902 / BT-762 show nothing; 0.8 s. Test: test_copy_from_save (plain check skips target-used parts after a copy, every=True still lists them).
+
+## CLI: trailer sets (built 2026-12-07)
+- [2] Buy trailers and [6] Copy from save (trailers) take several numbers / ranges ("1,3,5-7") or 'each' (= the window's "One of each kind I own", fleet.one_of_each) and order them as a set: each chosen garage gets the whole set (fleet.plan_trailers with a list of units, as the window's multi-select). The order line reads "N trailers - a set of K per garage ($... a set)". The outside-region replan keeps the set.
+- Tested on a copy of scripting_folder/Decrypted_larger_save (145 trailers, 15 kinds): 'each' -> a set of 15; 2 kinds from another save -> a set of 2; written and reloaded: 162 trailers, no rule problems. The mod check flagged scs.box accessory f_body/tk_a_360.sii (in no installed mod and not in the current game files - a real flag).
