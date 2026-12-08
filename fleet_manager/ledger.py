@@ -2,7 +2,7 @@
 
 Keeps Free mode from turning into a money printer: a truck/trailer added for free sells for
 nothing; one bought in Charge mode sells for what the game pays (the price without the paint
-job, less km). Vehicles bought in the game itself aren't in the record and sell the same way.
+job, less km and wear). Vehicles bought in the game itself aren't in the record and sell the same way.
 
 Vehicles are found by license plate (per game + profile): the game renames the save's
 _nameless unit ids every time it saves, but keeps plates, and every copy this tool makes gets

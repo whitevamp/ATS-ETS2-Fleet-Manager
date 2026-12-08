@@ -1847,7 +1847,7 @@ class MainFrame(ttk.Frame):
             lines.append(f"{order.count} {what if order.count > 1 else order.kind} to sell - sale value "
                          f"{money(g, order.total)} " + ("(what the game pays: the price without the paint job, less km "
                                                          "and wear)" if order.kind == "trailer" else
-                                                         "(what the game pays: the price without the paint job, less km)"))
+                                                         "(what the game pays: the price without the paint job, less km and wear)"))
         free = sum(1 for r in order.record.values() if r == "free")
         paid = sum(1 for r in order.record.values() if r == "paid")
         if free:

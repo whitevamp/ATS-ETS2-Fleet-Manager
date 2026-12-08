@@ -1117,6 +1117,17 @@ def test_used(work):
               "offer and its truck removed from the market")
         new = [p for p in fleet.validate(s) if p not in base]
         check(not new, f"no new validation problems {new[:3]}")
+        # sell value of a used truck: the rule checked in game on 4 ETS2 dealer trucks
+        u = s.doc[made[0]]
+        base_ = sum(fleet._part_price(s, a) for a in u.get_array("accessories")
+                    if s.doc[a].type != fleet.PAINT_TYPE)
+        worn = sum(fleet._part_price(s, a) * fleet._wear_of(u, f + "_unfixable")
+                   for a in u.get_array("accessories")
+                   for f, folder in fleet.WEAR_PARTS["vehicle"].items()
+                   if folder in s.doc[a].get("data_path", ""))
+        want = round(base_ * (1 - int(u.get("odometer")) / fleet.TRAILER_KM_LIMIT) - 2 * worn)
+        check(worn > 0 and fleet.sell_value(s, made[0]) == want,
+              f"used truck sells for parts - paint, less km and 2 x worn-in wear ({want:,})")
         # as new
         o2 = fleet.used_offers(s)[0]
         order = fleet.plan_used(s, o2.offer, garages, 1, buy_upgrade=True, as_new=True)

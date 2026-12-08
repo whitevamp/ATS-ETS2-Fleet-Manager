@@ -904,7 +904,34 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
   The card's "Current value" is the sale value. `truck_refund: 0.6` is the ETS2 part-swap share only
   (renamed SELL_REFUND -> PART_REFUND; SWAP_REFUND uses it).
 - Code: fleet.sell_value: trailers -> trailer_value; others -> (price - paint) x (1 - km / 1,250,000).
-  The km loss for trucks / cars / buses is ASSUMED from trailers, NOT checked; their wear isn't counted.
+  km and wear: checked 2026-12-08, see "Used trucks: sell value = the trailer rule" below.
   plan_sell: Charge-mode purchases now sell for sell_value too (was 60% of what was paid). Free = 0.
 - Window, CLI and ledger wording updated. Tests: test_sell checks price - paint less km.
-- To check in game: sell value of a truck with km on it (e.g. 150,000 km, no wear), and with wear.
+- Checked since: trucks with km and wear (ETS2, 4 used trucks).
+
+## Used trucks: sell value = the trailer rule (checked in game by the user, 2026-12-08)
+- An earlier report (2026-12-07) said an app-bought used truck sold for its offer price; the user
+  then said they hadn't remembered the price paid. Superseded by this test: ETS2 MaeLing, 4 used
+  trucks bought at the game's dealer, then the sell dialog right away:
+
+  | truck | km | paid | game sells for | app (rule) |
+  |---|---|---|---|---|
+  | Volvo FH3 Sleeper | 74,238 | 85,866 | 94,769 | 94,749 |
+  | DAF NGD XF | 29,780 | 90,154 | 107,163 | 107,140 |
+  | Mercedes New Actros StreamSpace | 82,424 | 95,857 | 106,110 | 106,091 |
+  | DAF XF105 Space | 54,343 | 99,326 | 107,435 | 107,421 |
+
+- Rule (fleet.trailer_value, now used by sell_value for every kind): parts without paint
+  x (1 - km / 1,250,000) - 2 x worn-in wear x price of the engine / transmission / chassis / cabin
+  parts (WEAR_PARTS["vehicle"]); wheel wear doesn't count. Least squares on the 4: km limit
+  1,252,400, wear factor 1.997 - so 1,250,000 and 2 (the trailer figures) kept; app 14-23 under.
+- Repairable wear for trucks assumed x 1 like trailers (not checked). ATS not checked (assumed same).
+- Game-bought used trucks are saved like the app's copies: km and worn-in wear kept, every part
+  refund 0. The garage list shows 0 km for them (user saw it), but the value uses the odometer.
+- Dealer prices are random: 45 offers run 0.74-1.14 x the value without paint, unrelated to km /
+  wear / fuel (least squares, errors to 0.21); 3 identical Scania R Normal Roof: 114,049 / 91,966 /
+  87,760. So a used truck can sell for more than it cost (DAF NGD +17,009). The price is not stored
+  after buying (searched as text and hex float).
+- Predicted, not checked: app-bought ETS2 Scania R Normal Roof (99,536 km) EUR 105,095; ATS Volvo
+  VNL 2014 300 (97,284 km) - see the app's Sell tab.
+- Test: test_used checks a used truck's sell value against the rule (with wear).

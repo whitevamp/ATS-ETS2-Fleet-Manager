@@ -575,25 +575,42 @@ def _wear_of(u, key):
     return max((_hexf(x) for x in arr), default=0.0) if arr else _hexf(u.get(key) or "0")
 
 
+# Wear field -> the part folder whose price it takes off the value. Trucks (and cars / buses, same
+# vehicle unit): checked in game by the user (ETS2 MaeLing, 2026-12-08) on 4 used trucks bought at
+# the game's dealer - the trailer rule with engine, gearbox, chassis and cabin, within EUR 25:
+#   Actros StreamSpace 82,424 km -> 106,110 (rule 106,090); DAF XF105 54,343 km -> 107,435 (107,419);
+#   DAF NGD XF 29,780 km -> 107,163 (107,142); Volvo FH3 74,238 km -> 94,769 (94,746).
+# Wheel wear doesn't count. Repairable wear (x 1) is measured on trailers only.
+WEAR_PARTS = {
+    "trailer": {"chassis_wear": "/chassis/", "trailer_body_wear": "/body/"},
+    "vehicle": {"engine_wear": "/engine/", "transmission_wear": "/transmission/",
+                "chassis_wear": "/chassis/", "cabin_wear": "/cabin/"},
+}
+
+
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
-    """What the game pays for a trailer when you sell it (see the notes above). km / worn /
-    damage override the trailer's own state (for pricing a used offer): km for every unit,
-    worn = worn-in (unfixable) wear, damage = repairable wear, both 0..1 on chassis and body."""
+    """What the game pays for a vehicle when you sell it (see the notes above): every part but the
+    paint job, less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
+    part (trailers: chassis, body; trucks / cars / buses: engine, gearbox, chassis, cabin).
+    km / worn / damage override the vehicle's own state (for pricing a used offer): km for every
+    unit, worn = worn-in (unfixable) wear, damage = repairable wear, both 0..1."""
     total = 0.0
-    for unit in _trailer_chain(save, trailer):
+    is_trailer = save.doc[trailer].type == "trailer"
+    for unit in _trailer_chain(save, trailer) if is_trailer else [trailer]:
         u = save.doc[unit]
         base = 0
-        frame = {"chassis_wear": 0, "trailer_body_wear": 0}  # wear field -> price of that part
+        where = WEAR_PARTS["trailer" if is_trailer else "vehicle"]
+        frame = dict.fromkeys(where, 0)  # wear field -> price of that part
         for a in u.get_array("accessories"):
             if a not in save.doc or save.doc[a].type == PAINT_TYPE:
                 continue
             price = _part_price(save, a)
             base += price
             path = save.doc[a].get("data_path", "")
-            if "/chassis/" in path:
-                frame["chassis_wear"] += price
-            elif "/body/" in path:
-                frame["trailer_body_wear"] += price
+            for field_, folder in where.items():
+                if folder in path:
+                    frame[field_] += price
+                    break
         k = int(u.get("odometer", "0") or 0) if km is None else km
         value = base * max(0.0, 1 - k / TRAILER_KM_LIMIT)
         for part, price in frame.items():
@@ -691,8 +708,8 @@ def make_used(save, trailer, km, worn):
 #   ATS Ford F150 75,450 (paint 4,400) -> card "Current value $71,050"
 #   Flatbed 30,700 (paint 2,600) -> "sell for 28,100" in both games (trailer_value, as before)
 # So economy_data's "truck_refund: 0.6" is NOT the sale price; it is what the ETS2 shop pays back
-# for a part taken off (PART_REFUND, see SWAP_REFUND). Trucks / cars / buses with km: assumed to
-# lose value like trailers (1% per 12,500 km) - not checked in game. Their wear is not counted.
+# for a part taken off (PART_REFUND, see SWAP_REFUND). With km and wear: the trailer rule, with the
+# engine, gearbox, chassis and cabin as the worn parts (checked on 4 used ETS2 trucks, WEAR_PARTS).
 PART_REFUND = 0.6
 
 
@@ -716,15 +733,9 @@ class SellOrder:
 
 
 def sell_value(save, unit):
-    """What the game pays for a vehicle: its price without the paint job. Trailers: trailer_value
-    (less km and wear, measured). Trucks, cars, buses: less km the trailer way (assumed)."""
-    if save.doc[unit].type == "trailer":
-        return trailer_value(save, unit)
-    u = save.doc[unit]
-    paint = sum(_part_price(save, a) for a in u.get_array("accessories")
-                if a in save.doc and save.doc[a].type == PAINT_TYPE)
-    km = int(u.get("odometer", "0") or 0)
-    return max(0, round((save.price(unit) - paint) * max(0.0, 1 - km / TRAILER_KM_LIMIT)))
+    """What the game pays for a truck, trailer, car or bus: its price without the paint job, less
+    km and wear (trailer_value)."""
+    return trailer_value(save, unit)
 
 
 def plan_sell(save, kind, units):

@@ -298,9 +298,10 @@ Change parts on many vehicles at once.
 - **Bulk sell** trucks or trailers. Highlight them by hand, or highlight everything in the
   ticked garages.
 - A clear red warning dialog appears before selling. Cancel is the default button.
-- Sale value is what the game pays: the vehicle's price without its paint job (checked in
-  both games). Trailers also lose value with km and wear. For trucks the km loss is assumed
-  to work like trailers' and has not been checked in game.
+- Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
+  12,500 km, less worn-in wear on the engine, gearbox, chassis and cabin (trailers: chassis
+  and body). Checked in game on new and used trucks and trailers; within about 25 of the
+  game's figure.
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
   can't be turned into money. Anything bought in Charge mode sells for what the game pays
@@ -442,6 +443,12 @@ Things I learned about the two games while working on this app:
   minus the paint job, in both games: a Kenworth T680 at $166,295 with a $4,500 paint sells
   for $161,795. The game files have a `truck_refund: 0.6`, but that is the ETS2 part-swap
   share, not the sale price.
+- **A used truck can sell for more than you paid.** The dealer's used prices go up and
+  down at random (75% to 115% of the truck's value), but the sell price follows a fixed
+  rule: price without paint, less km and wear. An ETS2 DAF NGD XF bought used for €90,154
+  sold back for €107,163 straight away.
+- **The garage list shows 0 km for a used truck.** The truck still keeps its real mileage,
+  and that mileage lowers its sell price.
 - **A vehicle's price is the sum of its parts.** Buying a truck, car or bus takes exactly
   the total of its parts' prices.
 - **Extra cars and buses wait at the garage.** You can own many, but only one car (ATS)

@@ -679,7 +679,7 @@ def motors_menu(save, state):
         what = fleet.plural(order.kind) if order.count != 1 else order.kind
         if order.count:
             print(f"\n  {order.count} {what} to sell - sale value {money(save, order.total)} "
-                  "(what the game pays: the price without the paint job, less km)")
+                  "(what the game pays: the price without the paint job, less km and wear)")
         if order.skipped:
             print("  Not sold: " + ", ".join(r for _, r in order.skipped))
         if not order.count:
