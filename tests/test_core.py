@@ -4,6 +4,7 @@
 """
 
 import shutil
+from collections import Counter
 import sys
 import tempfile
 from pathlib import Path
@@ -572,6 +573,9 @@ def test_copy_from_save(work):
     unk = fleet.unknown_parts(src, s, [t800])
     check(any("t800" in k for k in unk), "the t800 mod parts are flagged")
     check(fleet.mods_missing(src, s), "mods the other save uses are listed")
+    same = fleet.unknown_parts(src, src, [t800])
+    check(any("t800" in k for k in same),
+          "copying inside one save: the template's own mod parts are flagged too (mod may be off now)")
     trucks0 = len(s.player.get_array("trucks"))
     made = fleet.apply(s, order, charge=False)
     check(len(s.player.get_array("trucks")) == trucks0 + 2, "+2 trucks")
@@ -1417,6 +1421,37 @@ def part_model(s, trailer):
     return next(fleet.part_group(p)[0] for p in fleet.truck_part_paths(s, trailer) if p.endswith("/data.sii"))
 
 
+def test_cab_swap(work):
+    print("\n== cabin / chassis swaps (ATS testing001: base trucks and the game's own cab-swapped ones)")
+    slot = copy_slot(ROOT / "test_saves" / "ats_cab_swap", work)
+    s = SaveGame(slot, "ATS")
+    d = s.doc
+
+    def parts(t):
+        return Counter((d[a].get("data_path", "").strip('"'), d[a].get("offset") or "")
+                       for a in d[t].get_array("accessories"))
+
+    cases = (("_nameless.2a1.1617.1af8", "cabin", "_nameless.2a1.1617.1f78"),   # T680 day -> 76" sleeper
+             ("_nameless.2a0.ef44.dc78", "cabin", "_nameless.29d.d6f3.53a8"),   # W900 day -> 86" studio
+             ("_nameless.29d.d6f3.53a8", "chassis", "_nameless.29d.d6f3.8528"))  # W900 6x2 -> 8x6 (+1 axle)
+    want = {src: parts(dst) for src, _, dst in cases}
+    for src, slot_, dst in cases:
+        new = next(p for p in fleet.truck_part_paths(s, dst) if fleet.part_slot(p) == slot_)
+        o = fleet.plan_swap(s, [src], slot_, new)
+        check(o.count == 1, f"{slot_} -> {new.rsplit('/', 1)[-1]}: planned ({o.skipped})")
+        fleet.apply_swap(s, o)
+        check(parts(src) == want[src], f"{slot_} -> {new.rsplit('/', 1)[-1]}: same parts as the game's "
+                                       f"(app only {sorted(parts(src) - want[src])}, game only {sorted(want[src] - parts(src))})")
+    names = [p for p, _ in fleet.swap_options(s, [t for t in s.player.get_array("trucks") if t in d], "cabin")]
+    check(any(p.endswith("t680_2022/cabin/s52m.sii") for p in names), "cabin list offers the T680 52\" sleeper")
+    o = fleet.plan_swap(s, ["_nameless.2a1.1617.1af8"], "cabin", "/def/vehicle/truck/volvo.vnl2025/cabin/74h.sii")
+    check(o.skipped == [("_nameless.2a1.1617.1af8", "a different truck model")], "another model's cabin is refused")
+    storage.write_save(s)
+    r = SaveGame(slot, "ATS")
+    check(all(not fleet.check_truck(r, t) for t in r.player.get_array("trucks") if t in r.doc),
+          "written and read back: no part breaks the game's rules")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -1439,7 +1474,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

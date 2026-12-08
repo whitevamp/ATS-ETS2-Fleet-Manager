@@ -114,7 +114,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A simpler text menu in the terminal. It has fewer features than the window. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -199,6 +199,12 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 - **Also hire drivers for these trucks.** Choose Anyone / Women only / Men only, a minimum
   driver's rating, minimum skills, and most experienced or highest rated first.
 - Prices come from the game's own part prices, so they match the dealer.
+- **Mod check on every copy.** If the truck or trailer you copy has a part from a mod that
+  isn't switched on in this profile (for example a paint job from a mod you've since turned
+  off), the preview says so. Before copying, you can switch the mod on, copy without it, or
+  cancel. Without the mod, the game treats that part as a "Missing MOD" and refunds it in
+  the truck shop. This works the same on Buy trucks, Used trucks, Buy trailers and Copy from
+  save.
 
 ### Used trucks
 
@@ -242,8 +248,8 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
 
 Change parts on many vehicles at once.
 
-- **Trucks**: engine, gearbox, headlights, interior, paint job, and wheel parts per axle
-  (tyres, rims, hubs and so on).
+- **Trucks**: engine, gearbox, headlights, interior, paint job, **cabin**, **chassis**, and
+  wheel parts per axle (tyres, rims, hubs and so on).
 - **Trailers**:
   - **paint job**
   - **body**: for example, turn reefers into curtainsiders, with matching trailer data
@@ -266,6 +272,18 @@ Change parts on many vehicles at once.
   - **The app doesn't pick new extras for you.** Where something was removed, use the
     game's trailer configurator to add something in its place, such as a toolbox or a fire
     extinguisher where the cooling unit was.
+- **Cabin and chassis swaps** (for example, a day cab to a sleeper, or a 6x2 to an 8x6) work
+  the way the game's truck configurator does:
+  - If the chassis doesn't take the new cabin, it changes to the cabin's own chassis, as
+    the game offers when it asks "needs to be removed. Would you like to remove it?". The
+    same happens the other way round for a chassis.
+  - Parts that no longer fit (interior, seats, tank, side skirt, cab flares and so on) change
+    to the new part's own, or come off when there is none. New parts that come with it,
+    such as sleeper panels and a sunshield, are added.
+  - An axle the new chassis adds gets the same wheels as the axle before it. An axle it
+    loses has its wheels taken off.
+  - Checked part for part against the game on ATS (Kenworth T680 and W900) and ETS2
+    (Volvo FH).
 - The part list can be sorted by name, price, fit or DLC.
 
 ### Sell

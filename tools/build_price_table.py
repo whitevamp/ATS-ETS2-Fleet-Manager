@@ -67,6 +67,8 @@ TANK = re.compile(r"^\s*(?:fuel_)?tank_size\s*:\s*(\d+)", re.M)
 SIZE = re.compile(r"^\s*size\s*:\s*\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", re.M)
 LIFT = re.compile(r"^\s*liftable_axle\[\]\s*:\s*(\w+)", re.M)
 STEER = re.compile(r"^\s*steerable_axle\[\]\s*:\s*(\w+)", re.M)
+POWERED = re.compile(r"^\s*powered_axle\[\]\s*:\s*(\w+)", re.M)
+TRUCK_BODY = re.compile(r"/def/vehicle/truck/[^/]+/(cabin|chassis)/")
 BODYTYPE = re.compile(r"^\s*body_type\s*:\s*(\w+)", re.M)
 CHAINTYPE = re.compile(r"^\s*chain_type\s*:\s*(\w+)", re.M)
 
@@ -280,10 +282,13 @@ def build_compat(game, src):
     front to back]} for chassis with a lift axle (the 8x4/4 midlift: [false, true, false, false]).
     "steer": {trailer chassis path: [steerable per axle, front to back]} - a trailer's steering
     axles carry the save's f_ wheel parts, its other axles the r_ ones (ATS ch_53_4s: last axle).
-    "city_country": {city id: country id} ('a_coruna': 'spain'), for trailer sets' country_validity[]."""
+    "city_country": {city id: country id} ('a_coruna': 'spain'), for trailer sets' country_validity[].
+    "bodies": {path: {"defaults": [paths], "require": [slots]}} for trailer bodies / chassis and every
+    truck part with defaults[] (cabin / chassis swaps). "axles": {truck chassis: [front, rear axles]}."""
     base = src / "def" / "vehicle"
     parts, vehicles, overrides, names, paint, reward, lift, steer = {}, {}, {}, {}, {}, [], {}, {}
-    bodies = {}  # trailer body / chassis path: {"defaults": [...], "require": [slot]} - extras it brings / needs
+    bodies = {}  # trailer body / chassis and truck cabin / chassis path: {"defaults": [...], "require": [slot]}
+    axles = {}   # truck chassis path: [front axles, rear axles]
     loc = read_locale(game)
     folders = [base / v for v in COMPAT_VEHICLES] + [d for d in base.iterdir() if COMPAT_WHEELS.match(d.name)]
     for folder in folders:
@@ -316,7 +321,10 @@ def build_compat(game, src):
                         paint[path] = c
                 if REWARD.search(text):
                     reward.append(path)
-                if "/trailer_owned/" in path and ("/body/" in path or "/chassis/" in path):
+                # truck parts: every one with defaults[] (a cabin -> its chassis, interior, ...; an
+                # interior -> its seats; a sideskirt -> its tank) - a cabin / chassis swap brings them on
+                if ("/trailer_owned/" in path and ("/body/" in path or "/chassis/" in path)) \
+                        or TRUCK_BODY.match(path) or ("/def/vehicle/truck/" in path and "defaults[]" in text):
                     b = {"defaults": [], "require": []}
                     for key, val in DATA_LIST.findall(text):
                         if key in b:
@@ -330,6 +338,14 @@ def build_compat(game, src):
                     flags = [x == "true" for x in STEER.findall(text)]
                     if "/trailer_owned/" in path and any(flags):
                         steer[path] = flags
+                    if "/truck/" in path:  # [front axles, rear axles]: the f_ / r_ wheel parts
+                        n = len(POWERED.findall(text))
+                        front = 0
+                        while front < len(flags) and flags[front]:
+                            front += 1
+                        front = max(front, 1)
+                        if n:
+                            axles[path] = [front, n - front]
     dlc = part_dlcs(game, parts, src)
     # city -> country, for the trailer sets' country_validity[] (an HCT set only in Finland / Sweden)
     city_country = {}
@@ -343,7 +359,7 @@ def build_compat(game, src):
     with gzip.open(out, "wt", encoding="utf-8") as fh:
         json.dump({"parts": parts, "vehicles": vehicles, "overrides": overrides, "dlc": dlc, "names": names,
                    "paint": paint, "reward": sorted(reward), "lift": lift, "steer": steer,
-                   "city_country": city_country, "bodies": bodies, "trailer_configs": configs,
+                   "city_country": city_country, "bodies": bodies, "axles": axles, "trailer_configs": configs,
                    "trailer_defs": defs}, fh, separators=(",", ":"), sort_keys=True)
     print(f"  {game}: {sum(len(c) for c in configs.values())} trailer configurations, "
           f"{sum(len(x['sets']) for c in configs.values() for x in c.values())} body sets, "

@@ -1106,82 +1106,48 @@ class MainFrame(ttk.Frame):
                                    outside_region=self.region_out.get())
 
     def copy_mod_needs(self, order):
-        """What the copies need from mods: {'paths': part files this save may not have,
-        'found': {key: [paths]}, 'missing': [paths in no installed mod], 'entries': {key: 'key|name'},
-        'on': keys already on in this profile, 'profile': profile folder or None}. Cached."""
-        unk = fleet.unknown_parts(order.source, self.save, [u for u, _ in order.items])
+        """mods.copy_needs for this order (cached; the installed-mod scan once per game)."""
+        src = order.source or self.save
+        unk = fleet.unknown_parts(src, self.save, [u for u, _ in order.items])
         if not unk:
             return None
-        key = (id(order.source), tuple(sorted(unk)))
+        key = (id(src), tuple(sorted(unk)))
         cache = self.__dict__.setdefault("_mod_needs", {})
-        if key in cache:
-            return cache[key]
-        game = self.save.game
-        inst = self.__dict__.setdefault("_mods_installed", {})
-        if game not in inst:
-            inst[game] = mods.installed_mods(game)
-        src_deps, my_deps = mods.deps_of(order.source), mods.deps_of(self.save)
-        prefer = [k for k in src_deps if k not in my_deps] + list(src_deps)
-        found, missing = mods.find_mods(game, list(unk), prefer, inst[game])
-        entries = {k: src_deps.get(k) or f"{k}|{mods.mod_name(inst[game][k])}" for k in found}
-        prof = mods.profile_dir(self.save)
-        on = {e.split("|", 1)[0] for e in (mods.active_mods(prof, self.save.tool) if prof else [])}
-        queued = set(getattr(self.save, "mods_pending", None) or {})
-        cache[key] = {"paths": unk, "found": found, "missing": missing, "entries": entries,
-                      "on": (on | queued) & set(found), "queued": queued - on, "profile": prof}
+        if key not in cache:
+            inst = self.__dict__.setdefault("_mods_installed", {})
+            if self.save.game not in inst:
+                inst[self.save.game] = mods.installed_mods(self.save.game)
+            cache[key] = mods.copy_needs(self.save, order.source, [u for u, _ in order.items],
+                                         inst[self.save.game], unk)
         return cache[key]
 
     def copy_mod_lines(self, order):
         """Preview / warning text: which mods the copies need, which are already on."""
-        need = self.copy_mod_needs(order)
-        if not need:
-            return []
-        out = ["MODS: these use parts from mods:"]
-        for k, paths in need["found"].items():
-            name = need["entries"][k].split("|", 1)[-1]
-            state = ("switched on for this profile when you press Write save" if k in need["queued"]
-                     else "on in this profile" if k in need["on"] else "NOT on in this profile")
-            out.append(f"   {name}   ({len(paths)} part(s)) - {state}")
-        if need["missing"]:
-            folders = fleet.mod_folders(need["missing"])
-            out.append(f"   {len(need['missing'])} part(s) are in no mod installed on this PC: "
-                       + ", ".join(f"{k} ({n})" for k, n in folders[:6]) + (" ..." if len(folders) > 6 else ""))
-            extra = fleet.mods_missing(order.source, self.save)
-            if extra:
-                out.append("   The other save also used: " + ", ".join(extra[:6])
-                           + (f" and {len(extra) - 6} more" if len(extra) > 6 else ""))
-        off = [k for k in need["found"] if k not in need["on"]]
-        if off and need["profile"]:
-            out.append("   Copying offers to switch them on for this profile (done when you press Write save).")
-        elif off:
-            out.append("   This save isn't in a profile folder, so switch them on in the game's Mod Manager.")
-        return out
+        return mods.copy_lines(self.save, order.source, self.copy_mod_needs(order))
 
     def do_copy(self):
         order = self.plan_copy()
         if self.copy_src is None:
             messagebox.showinfo(APP, "Load the save to copy from first (step 1).")
             return
-        need = self.copy_mod_needs(order) if order is not None and order.count else None
-        switch_on = []
-        if need:
-            off = [k for k in need["found"] if k not in need["on"]]
-            if off or need["missing"]:
-                choice = ModDialog(self, self.copy_mod_lines(order),
-                                   can_enable=bool(off and need["profile"]), missing=bool(need["missing"])).result
-                if choice is None:
-                    return
-                if choice == "enable":
-                    switch_on = [need["entries"][k] for k in off]
         what = "trucks" if self.copy_kind.get() == "truck" else "trailers"
-        n = len(self.state["changes"])
         self._apply(order, f"{what} from the other save")
-        if switch_on and len(self.state["changes"]) > n:  # only if the copy really happened
-            mods.queue(self.save, switch_on)
-            self.state["changes"].append("switch on mod(s) for this profile: "
-                                         + ", ".join(e.split("|", 1)[-1] for e in switch_on))
-            self.__dict__.pop("_mod_needs", None)
-            self.update_previews()
+
+    def ask_mods(self, order):
+        """Before copying: if the copies use parts from mods that are off (or not installed), ask
+        (ModDialog). Returns None = cancel, else the 'key|name' entries to switch on ([] = none)."""
+        need = self.copy_mod_needs(order) if order is not None and order.count else None
+        if not need:
+            return []
+        off = [k for k in need["found"] if k not in need["on"]]
+        if not off and not need["missing"]:
+            return []
+        choice = ModDialog(self, self.copy_mod_lines(order),
+                           can_enable=bool(off and need["profile"]), missing=bool(need["missing"]),
+                           same_save=not order.source).result
+        if choice is None:
+            return None
+        return [need["entries"][k] for k in off] if choice == "enable" else []
 
     def build_trailer_tab(self, nb):
         f = ttk.Frame(nb, padding=10)
@@ -1590,6 +1556,33 @@ class MainFrame(ttk.Frame):
                          "type is allowed in: the game itself wouldn't let you change their parts there.")
         return lines
 
+    def describe_cab(self, order):
+        """Preview lines for a cabin / chassis swap: the new part and what changes with it."""
+        g = self.save.game
+        what = order.slot
+        lines = [f"{order.count:,} truck{'s get' if order.count != 1 else ' gets'} a new {what}: {self.swap_new_name(order)} "
+                 f"({money(g, fleet.part_price(g, order.new))} each). As in the game's truck shop, parts that "
+                 f"don't fit the new {what} change to its own (or come off when it has none for that place)."]
+        extras = fleet.cab_extras(self.save, order)
+        merged = Counter()
+        axles = []
+        for (how, slot, p), n in extras.items():
+            if how.startswith("axle"):
+                k = f"{p} {slot} axle{'s' if p != 1 else ''} {'added (same wheels as the one before it)' if how == 'axle on' else 'taken off'}"
+                axles.append(f"{k} (x {n:,})")
+                continue
+            merged[(how, (slot or "").split("/")[-1], fleet.part_name(g, p))] += n
+        bits = []
+        for (how, slot, name), n in sorted(merged.items(), key=lambda kv: (kv[0][1] not in ("cabin", "chassis"), -kv[1])):
+            where = slot.replace("_", " ")
+            text = {"on": "{} added", "off": "{} taken off", "changed": "becomes {}"}[how]
+            bits.append(f"{where} {text.format(name)} (x {n:,})")
+        if bits:
+            lines.append("Changes with it: " + "; ".join(bits) + ".")
+        if axles:
+            lines.append("Axles: " + "; ".join(axles) + ".")
+        return lines
+
     def sort_swap_parts(self, col):
         """Click a heading to sort the part list by it (A-Z / lowest first); click again to reverse."""
         if col == self.sw_sort:
@@ -1629,8 +1622,11 @@ class MainFrame(ttk.Frame):
         s, g = self.save, self.save.game
         name = fleet.part_name(g, order.new)
         body = order.slot == fleet.BODY_SLOT
+        cab = order.slot in fleet.CAB_SLOTS
         lines = self.describe_body(order) if body and order.count else []
-        if order.count and not body:
+        if cab and order.count:
+            lines = self.describe_cab(order)
+        if order.count and not body and not cab:
             where = f" on {self.sw_axle.get().lower()}" if order.axle is not None else \
                 (" on every axle" if fleet.is_wheel_slot(order.slot) else "")
             if order.which is not None:
@@ -1698,7 +1694,7 @@ class MainFrame(ttk.Frame):
         if charge and order.total > self.save.money:
             messagebox.showwarning(APP, "Not enough money in the bank.\n\n" + self.describe_swap(order))
             return
-        what = "body" if order.slot == fleet.BODY_SLOT else "part"
+        what = "body" if order.slot == fleet.BODY_SLOT else order.slot if order.slot in fleet.CAB_SLOTS else "part"
         if not messagebox.askyesno(APP, f"Swap the {what}?\n\n{self.describe_swap(order)}\n\n"
                                         "(Nothing is written to the save until you press Write save.)"):
             return
@@ -3056,7 +3052,7 @@ class MainFrame(ttk.Frame):
                               + (" Tick owned garages, or allow buying." if what.endswith("trailers")
                                  else " Allow buying/upgrading garages, or tick others."))
             else:
-                lbl.configure(text=self.describe(order, what))
+                lbl.configure(text="\n".join([self.describe(order, what)] + self.copy_mod_lines(order)))
 
     # ------------------------------------------------------------ actions
     @contextlib.contextmanager
@@ -3080,6 +3076,9 @@ class MainFrame(ttk.Frame):
         loans = self.loans_for(order)
         if charge and fleet.shortfall_money(self.save, order) and not loans:
             messagebox.showwarning(APP, f"You can't pay for these {label}.\n\n{msg}")
+            return
+        switch_on = self.ask_mods(order)
+        if switch_on is None:
             return
         if not messagebox.askyesno(APP, f"Add these {label}?\n\n{msg}\n\n"
                                         "(Nothing is written to the save until you press Write save.)"):
@@ -3106,6 +3105,11 @@ class MainFrame(ttk.Frame):
         paid = f" (paid {money(self.save.game, order.grand_total)})" if charge else ""
         hired = f" + {len(order.drivers.hires)} drivers" if order.drivers and order.drivers.hires else ""
         self.state["changes"].append(f"+{order.count} {name}{hired}{paid}")
+        if switch_on:
+            mods.queue(self.save, switch_on)
+            self.state["changes"].append("switch on mod(s) for this profile: "
+                                         + ", ".join(e.split("|", 1)[-1] for e in switch_on))
+            self.__dict__.pop("_mod_needs", None)
         self.refresh_all()
 
     def add_trucks(self):
@@ -3375,7 +3379,7 @@ class ProfileListDialog(tk.Toplevel):
 class ModDialog(tk.Toplevel):
     """Copy from save: the copies need mods. result: "enable", "copy" or None (cancel)."""
 
-    def __init__(self, main, lines, can_enable, missing):
+    def __init__(self, main, lines, can_enable, missing, same_save=False):
         super().__init__(main)
         self.result = None
         self.title("These vehicles use mods")
@@ -3383,13 +3387,19 @@ class ModDialog(tk.Toplevel):
         self.resizable(False, False)
         box = ttk.Frame(self, padding=16)
         box.pack(fill="both", expand=True)
-        ttk.Label(box, text="⚠  The copies use parts from mods", style="Head.TLabel").pack(anchor="w")
+        head = ("⚠  This vehicle has parts from a mod that is no longer switched on" if same_save
+                else "⚠  The copies use parts from mods")
+        ttk.Label(box, text=head, style="Head.TLabel").pack(anchor="w")
         ttk.Label(box, text="\n".join(lines), justify="left", wraplength=int(600 * S)).pack(anchor="w", pady=(8, 8))
         hints = []
         if can_enable:
             hints.append("Switch on and copy: the mods are added at the top of this profile's mod list "
                          "(profile.sii is backed up first) when you press Write save.")
-        hints.append("Copy without them: your choice - the game may show the copies broken or drop them.")
+        if same_save:
+            hints.append("Copy without them: your choice - in the game's truck shop those parts show as "
+                         "\"Missing MOD\" and are refunded (a mod paint job goes back to a plain one).")
+        else:
+            hints.append("Copy without them: your choice - the game may show the copies broken or drop them.")
         if missing:
             hints.append("Some parts are in no mod on this PC: install that mod first, or the game can't show them.")
         ttk.Label(box, text="\n".join(hints), foreground="#555", justify="left",
@@ -3401,7 +3411,8 @@ class ModDialog(tk.Toplevel):
         ttk.Button(row, text="Copy without them", command=lambda: self.pick("copy")).pack(side="right", padx=8)
         first = cancel
         if can_enable:
-            first = ttk.Button(row, text="Switch them on and copy", command=lambda: self.pick("enable"))
+            first = ttk.Button(row, text="Switch them back on and copy" if same_save else "Switch them on and copy",
+                               command=lambda: self.pick("enable"))
             first.pack(side="right")
         self.bind("<Escape>", lambda e: self.destroy())
         first.focus_set()

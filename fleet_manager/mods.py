@@ -1272,3 +1272,67 @@ def suggest_order(items, infos, add_markers=()):
     new = [by_key[k] for k in order]
     report["moved"] = sum(1 for a, b in zip(items, new) if a != b) - len(added)
     return new, report
+
+
+# ------------------------------------------------------------------------- mods a copy needs
+def copy_needs(save, source, units, installed=None, unknown=None):
+    """What copying `units` (from `source`, or None = inside this save) needs from mods: None when
+    nothing, else {'paths': part files this save may not have, 'found': {key: [paths]}, 'missing':
+    [paths in no installed mod], 'entries': {key: 'key|name'}, 'on': keys already on (or queued)
+    in this profile, 'queued': keys queued by this app, 'profile': profile folder or None}.
+    A copy inside this save is checked too: the vehicle may carry a part from a mod that is switched
+    off now (the game then refunds it as a "Missing MOD")."""
+    from . import fleet
+    src = source or save
+    unk = unknown if unknown is not None else fleet.unknown_parts(src, save, units)
+    if not unk:
+        return None
+    game = save.game
+    if installed is None:
+        installed = installed_mods(game)
+    src_deps, my_deps = deps_of(src), deps_of(save)
+    prefer = [k for k in src_deps if k not in my_deps] + list(src_deps)
+    found, missing = find_mods(game, list(unk), prefer, installed)
+    entries = {k: src_deps.get(k) or f"{k}|{mod_name(installed[k])}" for k in found}
+    prof = profile_dir(save)
+    on = {e.split("|", 1)[0] for e in (active_mods(prof, save.tool) if prof else [])}
+    queued = set(getattr(save, "mods_pending", None) or {})
+    return {"paths": unk, "found": found, "missing": missing, "entries": entries,
+            "on": (on | queued) & set(found), "queued": queued - on, "profile": prof}
+
+
+def copy_off(need):
+    """Keys of the mods a copy needs that are not on in this profile."""
+    return [k for k in need["found"] if k not in need["on"]] if need else []
+
+
+def copy_lines(save, source, need):
+    """Preview / warning text for copy_needs: which mods the copies need, which are on. [] when
+    there is nothing to say (this save's own vehicles with their mods on)."""
+    from . import fleet
+    if not need:
+        return []
+    off = copy_off(need)
+    if not source and not off and not need["missing"]:
+        return []
+    out = ["MODS: these use parts from mods:"]
+    for k, paths in need["found"].items():
+        name = need["entries"][k].split("|", 1)[-1]
+        state = ("switched on for this profile when you press Write save" if k in need["queued"]
+                 else "on in this profile" if k in need["on"]
+                 else "NO LONGER on in this profile (it was when this vehicle was set up)" if not source
+                 else "NOT on in this profile")
+        out.append(f"   {name}   ({len(paths)} part(s)) - {state}")
+    if need["missing"]:
+        folders = fleet.mod_folders(need["missing"])
+        out.append(f"   {len(need['missing'])} part(s) are in no mod installed on this PC: "
+                   + ", ".join(f"{k} ({n})" for k, n in folders[:6]) + (" ..." if len(folders) > 6 else ""))
+        extra = fleet.mods_missing(source, save) if source else []
+        if extra:
+            out.append("   The other save also used: " + ", ".join(extra[:6])
+                       + (f" and {len(extra) - 6} more" if len(extra) > 6 else ""))
+    if off and need["profile"]:
+        out.append("   Copying offers to switch them on for this profile (done when you press Write save).")
+    elif off:
+        out.append("   This save isn't in a profile folder, so switch them on in the game's Mod Manager.")
+    return out

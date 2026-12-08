@@ -1609,10 +1609,14 @@ def unknown_parts(source, target, units):
     that the target can't be sure to have: not in the game's own part list (base game + the DLC
     extracted for the price table) and not used by anything in the target save. Such parts most
     likely come from a mod the target profile doesn't use - copied anyway, the game would show
-    the vehicle broken or drop it."""
+    the vehicle broken or drop it.
+    Copying inside one save (source is target): every part not in the game's list counts, since
+    the template itself may carry a part from a mod that has since been switched off (found on
+    the user's ETS2 MaeLing: an FH6 with the Frieren pack's paint - the game refunded it as a
+    "Missing MOD")."""
     from .savegame import part_prices
     known = part_prices(target.game)
-    used = _used_paths(target)
+    used = set() if source is target else _used_paths(target)
     out = {}
     doc = source.doc
     for unit in units:
@@ -1820,7 +1824,7 @@ def swap_breaks(save, truck, old, new):
 # a 4,600 paint swapped for another 4,600 one cost 4,600.
 SWAP_SLOTS = (
     ("engine", "Engine"), ("transmission", "Gearbox"), ("head_light", "Headlights"),
-    ("interior", "Interior"), ("paint_job", "Paint job"),
+    ("interior", "Interior"), ("paint_job", "Paint job"), ("cabin", "Cabin"), ("chassis", "Chassis"),
     ("f_tire", "Front tyres"), ("r_tire", "Rear tyres"),
     ("f_rim", "Front rims"), ("r_rim", "Rear rims"), ("f_disc", "Front wheels"), ("r_disc", "Rear wheels"),
     ("f_hub", "Front hubs"), ("r_hub", "Rear hubs"),
@@ -2125,7 +2129,9 @@ class SwapOrder:
 def plan_swap(save, trucks, slot, new, axle=None, which=None):
     """Put part `new` in `slot` on each of `trucks` (unit names) where it fits. Trucks with the
     same parts get the same verdict (worked out once). axle: wheel parts on that axle only.
-    which: on trailer sets, only that unit (0 = the first trailer)."""
+    which: on trailer sets, only that unit (0 = the first trailer). Cabin / chassis: plan_cab_swap."""
+    if slot in CAB_SLOTS:
+        return plan_cab_swap(save, trucks, slot, new)
     doc = save.doc
     order = SwapOrder(slot, new, axle if is_wheel_slot(slot) else None, which)
     axle = order.axle
@@ -2164,6 +2170,8 @@ def swap_options(save, trucks, slot, axle=None, which=None):
     """[(path, trucks it fits)] for `slot`, best fit first then by name - what plan_swap would
     accept for at least one of `trucks` (worked out once per distinct truck). axle: wheel parts
     on that axle only."""
+    if slot in CAB_SLOTS:
+        return cab_options(save, trucks, slot)
     doc = save.doc
     axle = axle if is_wheel_slot(slot) else None
     seen, counts = {}, Counter()
@@ -2195,6 +2203,8 @@ def apply_swap(save, order, charge=False):
         raise ValueError(f"not enough money: {order.total - save.money:,} short")
     if order.slot == BODY_SLOT:
         return _apply_body(save, order, charge)
+    if order.slot in CAB_SLOTS:
+        return _apply_cab(save, order, charge)
     from .savegame import compat
     colours = compat(save.game).get("paint", {})
     doc = save.doc
@@ -2557,6 +2567,299 @@ def _apply_body(save, order, charge):
     if unused:
         save.player.set_array("trailer_defs", [d for d in save.player.get_array("trailer_defs") if d not in unused])
         doomed += sorted(unused)
+    doc.remove_many(doomed)
+    if charge and order.trucks:
+        save.bank.set("money_account", str(save.money - order.total))
+    return order.count
+
+
+# ------------------------------------------------------------------------- truck cabin / chassis swaps
+# What the game's truck configurator does when the cabin or chassis changes (checked 2026-12-07 on
+# ETS2 MaeLing - FH6 8x4 -> 6x2 taglift, FH5 l2h1 -> l2h2 - and ATS testing001 - VNL day cab -> 860,
+# W900 day -> 86" studio, T680 day -> 76" sleeper, W900 6x2 -> 8x6):
+# - the other one of the pair that no longer fits (a sleeper on a day-cab chassis) is swapped for the
+#   new part's OWN default (the cabin's defaults[] lists its chassis and the chassis' its cabin) - the
+#   game asks "...needs to be removed. Would you like to remove it?" and puts that default on;
+# - every other part that no longer fits gets the new cabin's / chassis' default for its slot, or comes
+#   off when there is none (T680 day-cab flares, VNL day-cab deflector); parts that still fit stay
+#   (a W900 paint the sleeper takes too; ETS2 paints, mirrors);
+# - a default of the new cabin / chassis whose slot is empty is added (sleeper panels, sunshield);
+# - an axle the new chassis adds gets copies of that side's last axle's wheel parts (W900 8x6: the
+#   third rear axle got the same tyre / wheel / hub / nuts); an axle it loses has its wheel parts taken
+#   off (FH 8x4 -> 6x2: the second front axle's f_ parts). wheels_wear[] is left alone (as the game).
+# Money as the truck shop: new parts' price, minus 60% of the old ones' (paint nothing) - assumed from
+# the other part swaps; the configurator showed new totals = the sum of the new parts' prices.
+CAB_SLOTS = ("cabin", "chassis")
+_FIXED_TYPES = ("vehicle_accessory", PAINT_TYPE)  # a slot the truck can't be without (interior, paint)
+
+
+def _cab_defaults(game, path):
+    from .savegame import compat
+    return compat(game).get("bodies", {}).get(path, {}).get("defaults", [])
+
+
+def _chassis_axles(save, truck):
+    """{'f': [offsets], 'r': [offsets]} the truck has wheel parts on, front to back."""
+    out = {"f": [], "r": []}
+    for side, off in _axle_order(save, truck):
+        out[side].append(off)
+    return out
+
+
+def _cab_verdict(save, truck, slot, new, owned):
+    """(None, plan) or (reason, None): put cabin / chassis `new` on this truck. plan = {"change":
+    {old path: new path or None}, "add": [paths], "axles": {"f": n, "r": n} the new chassis has (None:
+    as now)}."""
+    from .savegame import compat
+    game = save.game
+    c = compat(game)
+    paths = truck_part_paths(save, truck)
+    old = next((p for p in paths if part_slot(p) == slot), None)
+    if old is None:
+        return f"has no {slot}", None
+    if old == new:
+        return "already has it", None
+    if part_group(old) != part_group(new):
+        return "a different truck model", None
+    if part_dlc(game, new) and part_dlc(game, new) not in owned:
+        return f"needs DLC {part_dlc(game, new)}", None
+    model = part_group(new)[0].split("/", 1)[-1]
+    need = set(c.get("vehicles", {}).get(f"truck/{model}", {}).get("require", []))
+
+    def usable(p):
+        return p not in _rewards(game) and not (part_dlc(game, p) and part_dlc(game, p) not in owned)
+
+    change = {old: new}
+    now = [p for p in paths if p != old] + [new]
+    mains = [new]
+    other_slot = "chassis" if slot == "cabin" else "cabin"
+    other = next((p for p in paths if part_slot(p) == other_slot), None)
+    if other and (part_problems(game, new, now) or part_problems(game, other, now)):
+        rep = next((d for d in _cab_defaults(game, new) if part_slot(d) == other_slot), None)
+        if rep is None:
+            return f"the {other_slot} doesn't fit it (and it names no {other_slot} of its own)", None
+        if not usable(rep):
+            return f"its own {other_slot} needs DLC {part_dlc(game, rep)}", None
+        change[other] = rep
+        now = [rep if p == other else p for p in now]
+        mains.append(rep)
+    why = part_problems(game, new, now)
+    if why:
+        return f"doesn't fit: {why[0]}", None
+    # every part that goes on brings its own defaults[] (the cabin its interior, the interior its
+    # seat and roof window, the sideskirt its tank) - first one named for a slot wins
+    pool = []
+
+    def bring(p):
+        pool.extend(d for d in _cab_defaults(game, p) if d not in pool)
+
+    for m in mains:
+        bring(m)
+    types = {save.doc[a].get("data_path", "").strip('"'): save.doc[a].type
+             for a in save.doc[truck].get_array("accessories") if a in save.doc}
+    origin = {}  # current path -> the truck's own path it replaced
+    add = []
+    for _ in range(8):  # a part that goes on can unseat another one or bring more defaults
+        moved = False
+        for p in list(dict.fromkeys(now)):
+            s = part_slot(p) or ""
+            if p in mains or is_wheel_slot(s) or p not in now:
+                continue
+            if not part_problems(game, p, now):
+                continue
+            first = origin.get(p, p)
+            if first == p and p in paths and part_problems(game, p, paths):  # didn't fit before either (a mod?): leave it
+                continue
+            rest = [x for x in now if x != p]
+            short = s.split("/")[-1]
+            fixed = types.get(first) in _FIXED_TYPES or short in need
+            cands = [d for d in pool if part_slot(d) == s]
+            if fixed:  # no default: the same name for the new cabin (a colour's '_d' twin), else cheapest
+                group = sorted(_groups(game).get(part_group(p), []), key=lambda x: (part_price(game, x), x))
+                name = part_name(game, first)
+                cands += [x for x in group if part_name(game, x) == name] + group
+            rep = next((d for d in cands if d != p and usable(d) and not part_problems(game, d, rest)), None)
+            if rep is None and fixed:
+                return f"no {short.replace('_', ' ')} fits it", None
+            if first in change or first in paths:
+                change[first] = rep
+            else:  # an added default that stopped fitting
+                add.remove(first)
+                if rep:
+                    add.append(rep)
+            if rep:
+                origin[rep] = first
+                bring(rep)
+            now = rest + ([rep] if rep else [])
+            moved = True
+        have = {part_slot(p) for p in now}
+        for d in list(pool):
+            s = part_slot(d)
+            if s and s not in have and usable(d) and not part_problems(game, d, now):
+                add.append(d)
+                now.append(d)
+                have.add(s)
+                origin[d] = d
+                bring(d)
+                moved = True
+        if not moved:
+            break
+    axles = None
+    if slot == "chassis" or "chassis" in [part_slot(p) for p in change.values() if p]:
+        ch = next(p for p in now if part_slot(p) == "chassis")
+        n = c.get("axles", {}).get(ch)
+        cur = _chassis_axles(save, truck)
+        if n and (n[0] != len(cur["f"]) or n[1] != len(cur["r"])):
+            if not cur["f"] or not cur["r"]:
+                return "its wheels can't be told apart by axle", None
+            axles = {"f": n[0], "r": n[1]}
+    return None, {"change": change, "add": add, "axles": axles}
+
+
+def cab_options(save, trucks, slot):
+    """[(path, trucks it fits)] - the cabins / chassis these trucks could change to (other parts
+    following as the game's configurator does), best fit first then by name."""
+    doc = save.doc
+    owned = save_dlcs(save)
+    seen, counts = {}, Counter()
+    for t in trucks:
+        if t not in doc:
+            continue
+        key = _swap_key(save, t)
+        if key not in seen:
+            seen[key] = []
+            cur = next((p for p in truck_part_paths(save, t) if part_slot(p) == slot), None)
+            if cur:
+                parts = _part_map(save.game)
+                kind = parts[cur][0].rsplit(".", 1)[-1] if cur in parts else slot
+                for p in _groups(save.game).get(part_group(cur), []):
+                    if parts[p][0].rsplit(".", 1)[-1] != kind:
+                        continue
+                    if p == cur or not _cab_verdict(save, t, slot, p, owned)[0]:
+                        seen[key].append(p)
+        counts.update(seen[key])
+    return sorted(counts.items(), key=lambda kv: (-kv[1], part_name(save.game, kv[0]).lower(), kv[0]))
+
+
+def plan_cab_swap(save, trucks, slot, new):
+    """SwapOrder for cabin / chassis `new` on these trucks. changes = {truck: {"change": {part unit:
+    new path or None}, "add": [paths], "wheels_add": [(template wheel unit, new offset)],
+    "plan": the path plan (_cab_verdict)}}."""
+    doc = save.doc
+    order = SwapOrder(slot, new)
+    owned = save_dlcs(save)
+    cache = {}
+    for t in dict.fromkeys(trucks):
+        if t not in doc:
+            order.skipped.append((t, "not in the save"))
+            continue
+        if doc[t].type != "vehicle":
+            order.skipped.append((t, "not a truck"))
+            continue
+        key = _swap_key(save, t)
+        if key not in cache:
+            cache[key] = _cab_verdict(save, t, slot, new, owned)
+        why, plan = cache[key]
+        if why:
+            order.skipped.append((t, why))
+            continue
+        units, wheels_add, cost = {}, [], 0
+        cur = _chassis_axles(save, t)
+        drop = set()
+        if plan["axles"]:
+            for side in "fr":
+                drop |= {(side, o) for o in cur[side][plan["axles"][side]:]}
+        last = {side: (cur[side][-1] if cur[side] else None) for side in "fr"}
+        for a in doc[t].get_array("accessories"):
+            if a not in doc:
+                continue
+            u = doc[a]
+            p = u.get("data_path", "").strip('"')
+            s = part_slot(p) or ""
+            if is_wheel_slot(s) and plan["axles"]:
+                side, off = s[0], u.get("offset", "0")
+                if (side, off) in drop:
+                    units[a] = None
+                    cost -= swap_refund(save, a)
+                elif off == last.get(side):
+                    for i in range(len(cur[side]), plan["axles"][side]):
+                        wheels_add.append((a, str(2 * i)))
+                        cost += part_price(save.game, p)
+                continue
+            if p in plan["change"]:
+                to = plan["change"][p]
+                units[a] = to
+                cost += (part_price(save.game, to) if to else 0) - swap_refund(save, a)
+        cost += sum(part_price(save.game, p) for p in plan["add"])
+        order.changes[t] = {"change": units, "add": list(plan["add"]), "wheels_add": wheels_add, "plan": plan}
+        order.trucks.append((t, cost))
+    return order
+
+
+def cab_extras(save, order):
+    """Counter of ('on'/'off'/'changed', slot, part path) over the order - what changes besides the
+    new cabin / chassis itself (for the preview). Wheel parts: ('axle on'/'axle off', side, n)."""
+    out = Counter()
+    for t, ch in order.changes.items():
+        for old, new in ch["plan"]["change"].items():
+            if new == order.new:
+                continue
+            out[("changed" if new else "off", part_slot(old), new or old)] += 1
+        for p in ch["add"]:
+            out[("on", part_slot(p), p)] += 1
+        axles = {}
+        for a, to in ch["change"].items():
+            if to is None and a in save.doc and is_wheel_slot(part_slot(save.doc[a].get("data_path", "").strip('"'))):
+                axles.setdefault(("axle off", "front" if save.doc[a].get("data_path", "").strip('"').startswith("/def/vehicle/f_") else "rear"), set()).add(save.doc[a].get("offset"))
+        for a, off in ch["wheels_add"]:
+            side = "front" if part_slot(save.doc[a].get("data_path", "").strip('"')).startswith("f_") else "rear"
+            axles.setdefault(("axle on", side), set()).add(off)
+        for (how, side), offs in axles.items():
+            out[(how, side, len(offs))] += 1
+    return out
+
+
+def _apply_cab(save, order, charge):
+    from .savegame import compat
+    colours = compat(save.game).get("paint", {})
+    doc = save.doc
+    doomed = []
+    for t, ch in order.changes.items():
+        keep = []
+        for a in doc[t].get_array("accessories"):
+            if a not in doc:
+                continue
+            if a in ch["change"]:
+                new = ch["change"][a]
+                if new is None:
+                    doomed.append(a)
+                    continue
+                u = doc[a]
+                u.set("data_path", f'"{new}"')
+                u.set("refund", str(part_price(save.game, new)))
+                if u.type == PAINT_TYPE:
+                    for k, v in colours.get(new, {}).items():
+                        if u.get(k) is not None:
+                            u.set(k, _save_vector(v))
+            keep.append(a)
+        for src, off in ch["wheels_add"]:
+            fields = [(k, off if k == "offset" else v) for k, v in doc[src].fields]
+            p = doc[src].get("data_path", "").strip('"')
+            fields = [(k, str(part_price(save.game, p)) if k == "refund" else v) for k, v in fields]
+            new = sii.Unit(doc[src].type, save.ids.new(), fields)
+            doc.add(new)
+            keep.append(new.name)
+        for p in ch["add"]:
+            if "/accessory/" in p:
+                fields = [("slot_name", "0"), ("slot_hookup", "0"), ("paint_color", "(1, 1, 1)")]
+                utype = ADDON_TYPE
+            else:
+                fields, utype = [], "vehicle_accessory"
+            fields += [("data_path", f'"{p}"'), ("refund", str(part_price(save.game, p)))]
+            new = sii.Unit(utype, save.ids.new(), fields)
+            doc.add(new)
+            keep.append(new.name)
+        doc[t].set_array("accessories", keep)
     doc.remove_many(doomed)
     if charge and order.trucks:
         save.bank.set("money_account", str(save.money - order.total))
