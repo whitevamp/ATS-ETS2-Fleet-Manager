@@ -1,5 +1,6 @@
 """Cloning templates and placing them in garages."""
 
+import math
 import random
 import re
 import unicodedata
@@ -564,14 +565,16 @@ PAINT_TYPE = "vehicle_paint_job_accessory"
 
 
 def _part_price(save, acc):
-    """A part's price: its refund, or the game's price list when the save stores 0."""
-    from .savegame import part_prices
+    """A part's price: its refund, or the game's price list when the save stores 0, plus the
+    lights / toys / horns fitted on it (savegame.hookup_price - never in the refund)."""
+    from .savegame import hookup_price, part_prices
     p = save.doc[acc]
     try:
         refund = int(p.get("refund", "0"))
     except ValueError:
         refund = 0
-    return refund or part_prices(save.game).get(p.get("data_path", "").strip('"'), 0)
+    return (refund or part_prices(save.game).get(p.get("data_path", "").strip('"'), 0)) \
+        + hookup_price(save.game, p)
 
 
 def _wear_of(u, key):
@@ -586,11 +589,9 @@ def _wear_of(u, key):
 #   Actros StreamSpace 82,424 km -> 106,110 (rule 106,090); DAF XF105 54,343 km -> 107,435 (107,419);
 #   DAF NGD XF 29,780 km -> 107,163 (107,142); Volvo FH3 74,238 km -> 94,769 (94,746).
 # Wheel wear doesn't count. Repairable wear (x 1) is measured on trailers only.
-# The old Kenworths are worth a flat 400 more than their parts (ATS testing001, user, 2026-12-08:
-# 12 test trucks "KW 01..12"). Same 400 on the T680 (2014) and W900 with any engine, cut by km like
-# a part (200,000 km -> 336) but not by wear; the T680 2022 and the Mack don't have it. Found in no
-# def file (prices, includes, paints and trailer cables all checked) - the game adds it itself.
-MODEL_EXTRA = {"kenworth.t680": 400, "kenworth.w900": 400}
+# Hookups (ATS testing001, user, 2026-12-08): the "Kenworth 400" was the 5 lights (light2, 80 each)
+# on the cab flares - counted in the price and the sell value, cut by km, not by wear. See
+# savegame.hookup_price; _part_price adds them.
 
 WEAR_PARTS = {
     "trailer": {"chassis_wear": "/chassis/", "trailer_body_wear": "/body/"},
@@ -639,7 +640,7 @@ def condition_stars(save, unit):
 
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
     """What the game pays for a vehicle when you sell it (see the notes above): every part but the
-    paint job (+ MODEL_EXTRA), less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
+    paint job (parts include their hookups), less 1% per 12,500 km, less (repairable + 2 x worn-in wear) x the price of the worn
     part (trailers: chassis, body; trucks / cars / buses: engine, gearbox, chassis, cabin).
     km / worn / damage override the vehicle's own state (for pricing a used offer): km for every
     unit, worn = worn-in (unfixable) wear, damage = repairable wear, both 0..1."""
@@ -647,21 +648,23 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
     is_trailer = save.doc[trailer].type == "trailer"
     for unit in _trailer_chain(save, trailer) if is_trailer else [trailer]:
         u = save.doc[unit]
-        base = 0 if is_trailer else MODEL_EXTRA.get(save._truck_model(u), 0)
+        k = int(u.get("odometer", "0") or 0) if km is None else km
+        left = max(0.0, 1 - k / TRAILER_KM_LIMIT)
+        value = 0
         where = WEAR_PARTS["trailer" if is_trailer else "vehicle"]
         frame = dict.fromkeys(where, 0)  # wear field -> price of that part
         for a in u.get_array("accessories"):
             if a not in save.doc or save.doc[a].type == PAINT_TYPE:
                 continue
             price = _part_price(save, a)
-            base += price
+            # each part's km-cut value rounded UP: the 4 trailer tests exact (were 3 under), trucks
+            # with km 0..6 under (were 6..22) - 2026-12-08. The guard keeps whole values whole.
+            value += math.ceil(price * left - 1e-6)
             path = save.doc[a].get("data_path", "")
             for field_, folder in where.items():
                 if folder in path:
                     frame[field_] += price
                     break
-        k = int(u.get("odometer", "0") or 0) if km is None else km
-        value = base * max(0.0, 1 - k / TRAILER_KM_LIMIT)
         for part, price in frame.items():
             w = _wear_of(u, part + "_unfixable") if worn is None else worn
             d = _wear_of(u, part) if damage is None else damage

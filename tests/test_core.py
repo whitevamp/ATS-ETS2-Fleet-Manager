@@ -237,26 +237,29 @@ def test_sell(work):
     o = fleet.plan_sell(s, "truck", yours + pick)
     check(o.count == len(pick) and len(o.skipped) == len(yours), f"{len(yours)} own truck(s) refused")
     check(o.total == sum(fleet.sell_value(s, u) for u in pick), "sale value = what the game pays")
-    for u in pick:  # in game: price without the paint job, less km
-        paint = sum(fleet._part_price(s, a) for a in s.doc[u].get_array("accessories")
-                    if s.doc[a].type == fleet.PAINT_TYPE)
+    import math
+    for u in pick:  # in game: price without the paint job, less km (each part rounded up)
         km = int(s.doc[u].get("odometer", "0") or 0)
-        extra = fleet.MODEL_EXTRA.get(s._truck_model(s.doc[u]), 0)
-        want = round((s.price(u) - paint + extra) * max(0.0, 1 - km / fleet.TRAILER_KM_LIMIT))
+        left = max(0.0, 1 - km / fleet.TRAILER_KM_LIMIT)
+        parts = [fleet._part_price(s, a) for a in s.doc[u].get_array("accessories")
+                 if s.doc[a].type != fleet.PAINT_TYPE]
+        want = sum(math.ceil(p * left - 1e-6) for p in parts)
         if fleet.sell_value(s, u) != want:
             check(False, f"sell value of {u}: {fleet.sell_value(s, u)} != {want}")
             break
     else:
         check(True, "truck sale value = price without the paint job, less km")
-    # old Kenworths: +400 like an unworn part (KW 01..12 test, 2026-12-08)
-    w900 = next(t.unit for t in trucks if s._truck_model(s.doc[t.unit]) == "kenworth.w900")
-    kept = dict(fleet.MODEL_EXTRA)
-    fleet.MODEL_EXTRA.clear()
-    plain = fleet.sell_value(s, w900)
-    fleet.MODEL_EXTRA.update(kept)
-    km = int(s.doc[w900].get("odometer", "0") or 0)
-    check(fleet.sell_value(s, w900) - plain == round(400 * (1 - km / fleet.TRAILER_KM_LIMIT)),
-          "a Kenworth W900 sells for 400 more (less km), as the game pays")
+    # hookups (lights on cab flares, toys, horns) count in the price, never in a part's refund
+    from fleet_manager.savegame import hookup_price
+    hooked = next(t.unit for t in trucks if any(s.doc[a].get_array("slot_hookup")
+                                                for a in s.doc[t.unit].get_array("accessories")))
+    extra = sum(hookup_price("ATS", s.doc[a]) for a in s.doc[hooked].get_array("accessories"))
+    refunds = sum(int(s.doc[a].get("refund", "0") or 0) for a in s.doc[hooked].get_array("accessories"))
+    check(extra > 0 and s.price(hooked) >= refunds + extra,
+          f"a truck's price counts its hookups ({extra:,} on {fleet.truck_name(s, hooked)})")
+    check(hookup_price("ATS", sii.Unit("vehicle_addon_accessory", "x", [
+        ("slot_hookup", "5"), *[(f"slot_hookup[{i}]", '"light2.addon_hookup"') for i in range(5)]])) == 400,
+          "5 cab-flare lights (light2) = 400, as the game charged")
     left = o.drivers_left
     check(left == len(set(pick) & driven), f"{left} AI driver(s) noted")
     n_tr, n_dr, money0 = len(pl.get_array("trucks")), len(pl.get_array("drivers")), s.money
@@ -1153,13 +1156,15 @@ def test_used(work):
         check(not new, f"no new validation problems {new[:3]}")
         # sell value of a used truck: the rule checked in game on 4 ETS2 dealer trucks
         u = s.doc[made[0]]
-        base_ = sum(fleet._part_price(s, a) for a in u.get_array("accessories")
-                    if s.doc[a].type != fleet.PAINT_TYPE)
+        import math
+        left = 1 - int(u.get("odometer")) / fleet.TRAILER_KM_LIMIT
+        base_ = sum(math.ceil(fleet._part_price(s, a) * left - 1e-6) for a in u.get_array("accessories")
+                    if s.doc[a].type != fleet.PAINT_TYPE)  # each part rounded up, as the game does
         worn = sum(fleet._part_price(s, a) * fleet._wear_of(u, f + "_unfixable")
                    for a in u.get_array("accessories")
                    for f, folder in fleet.WEAR_PARTS["vehicle"].items()
                    if folder in s.doc[a].get("data_path", ""))
-        want = round(base_ * (1 - int(u.get("odometer")) / fleet.TRAILER_KM_LIMIT) - 2 * worn)
+        want = round(base_ - 2 * worn)
         check(worn > 0 and fleet.sell_value(s, made[0]) == want,
               f"used truck sells for parts - paint, less km and 2 x worn-in wear ({want:,})")
         # as new
@@ -1186,7 +1191,10 @@ def test_used_trailers(work):
                 for a in s.doc[u].get_array("accessories") if s.doc[a].type == fleet.PAINT_TYPE)
     new_value = s.price(t) - paint
     check(fleet.trailer_value(s, t, 0, 0, 0) == new_value, f"new trailer sells for its parts minus paint {new_value:,}")
-    check(fleet.trailer_value(s, t, 150000, 0, 0) == round(new_value * 0.88), "150,000 km: -12%")
+    n_parts = sum(1 for u in fleet._trailer_chain(s, t) for a in s.doc[u].get_array("accessories")
+                  if s.doc[a].type != fleet.PAINT_TYPE)
+    v150 = fleet.trailer_value(s, t, 150000, 0, 0)
+    check(0 <= v150 - new_value * 0.88 <= n_parts, "150,000 km: -12% (each part rounded up)")
     check(fleet.trailer_value(s, t, 0, 0.1, 0) == fleet.trailer_value(s, t, 0, 0, 0.2),
           "10% worn-in costs the same as 20% repairable (2x)")
     check(fleet.restore_price(s, t) > s.price(t), "Total Restore costs more than the trailer new")

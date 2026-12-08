@@ -312,9 +312,10 @@ Change parts on many vehicles at once.
 - A clear red warning dialog appears before selling. Cancel is the default button.
 - Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
   12,500 km, less worn-in wear on the engine, gearbox, chassis and cabin (trailers: chassis
-  and body). Checked in game on new and used trucks and trailers in both games: usually
-  within about 25 of the game's figure. The older Kenworth T680 (2014) and W900 sell for
-  $400 more than that (see the fun facts below).
+  and body). Checked in game on new and used trucks and trailers in both games: exact to the
+  dollar for new vehicles, and within about 6 once they have km. Each part's value
+  after the km cut is rounded up, as the game does. Lights, toys and horns fitted on a part
+  count too (see the fun facts below).
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
   can't be turned into money. Anything bought in Charge mode sells for what the game pays
@@ -411,6 +412,13 @@ parts fit what, trailer bodies, cities, recruitment agencies and driver names. T
 python tools\build_price_table.py
 ```
 
+The prices of lights, toys and horns (`hookups_<game>.json.gz`) are read straight from the
+installed games, with no extracting needed:
+
+```powershell
+python tools\build_price_table.py --hookups-only
+```
+
 Until you do this, parts from a brand-new DLC are treated like mod parts. They count as 0
 in prices, and the preview warns you about them.
 
@@ -469,10 +477,12 @@ Things I learned about the two games while working on this app:
   down at random (75% to 115% of the truck's value), but the sell price follows a fixed
   rule: price without paint, less km and wear. An ETS2 DAF NGD XF bought used for €90,154
   sold back for €107,163 straight away.
-- **The older Kenworths carry a hidden $400.** The game pays $400 more for a Kenworth
-  T680 (2014) or W900 than its parts add up to, with any engine. Km lowers that $400 like
-  any part, but wear doesn't. The newer T680 doesn't have it, and it isn't in any game file.
-  Found with a test save of 12 trucks.
+- **Cab lights cost extra.** Many trucks come with cab flares, a $50 "light adapter" holding
+  five $80 lights, so they really cost $450. The lights don't show as parts, and the game
+  never puts them in a part's refund, but it counts them when you buy or sell. This looked
+  like a mystery $400 on old Kenworths until a Peterbilt 579 Stand Up Sleeper (no cab
+  flares) matched exactly and the other Peterbilts didn't. Found with a 12-truck test save
+  and 4 new Peterbilts.
 - **The garage list shows 0 km for a used truck.** The truck still keeps its real mileage,
   and that mileage lowers its sell price.
 - **A vehicle's price is the sum of its parts.** Buying a truck, car or bus takes exactly

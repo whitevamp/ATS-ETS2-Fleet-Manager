@@ -59,6 +59,35 @@ def compat(game):
     return _COMPAT[game]
 
 
+_HOOKUP_PRICES = {}
+
+
+def hookup_prices(game):
+    """{hookup unit ('light2.addon_hookup'): price} (built by tools/build_price_table.py)."""
+    if game not in _HOOKUP_PRICES:
+        import gzip
+        import json
+        f = Path(__file__).resolve().parent / "data" / f"hookups_{game.lower()}.json.gz"
+        try:
+            with gzip.open(f, "rt", encoding="utf-8") as fh:
+                _HOOKUP_PRICES[game] = json.load(fh)
+        except OSError:
+            _HOOKUP_PRICES[game] = {}
+    return _HOOKUP_PRICES[game]
+
+
+def hookup_price(game, part):
+    """What the lights / toys / horns fitted on an add-on part cost (its slot_hookup[] entries).
+    The game counts them in the truck's price and sell value, but never in the part's refund:
+    5 x light2 (80) = 400 on cab flares (ATS testing001, user, 2026-12-08). A hookup the table
+    doesn't know (a mod's) counts 0."""
+    hooks = part.get_array("slot_hookup")
+    if not hooks:
+        return 0
+    table = hookup_prices(game)
+    return sum(table.get(h.strip('"'), 0) for h in hooks)
+
+
 def part_prices(game):
     """{part data_path: price} from the game's defs (built by tools/build_price_table.py).
     Empty if the table is missing - prices then come from the save's refunds only."""
@@ -262,7 +291,8 @@ class SaveGame:
     def price_detail(self, unit_name):
         """Purchase price = sum of the parts' refund values. A truck bought as-is from a dealer
         is saved with every refund at 0 (the game fills them in once it is customised), so a
-        part with refund 0 takes the game's own price from data/parts_<game>.json.gz.
+        part with refund 0 takes the game's own price from data/parts_<game>.json.gz. On top,
+        every part's hookups (slot_hookup[]: the lights on cab flares, dashboard toys, horns).
         Returns (price, parts priced from the game data, parts whose price is unknown)."""
         table = part_prices(self.game)
         total, from_defs, unknown = 0, 0, []
@@ -274,6 +304,7 @@ class SaveGame:
                 if a not in self.doc:
                     continue
                 p = self.doc[a]
+                total += hookup_price(self.game, p)  # lights / toys / horns: never in the refund
                 try:
                     refund = int(p.get("refund", "0"))
                 except ValueError:

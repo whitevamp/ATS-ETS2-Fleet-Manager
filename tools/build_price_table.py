@@ -7,12 +7,15 @@ own part definitions carry the price:  /def/vehicle/.../<part>.sii  ->  price: 6
     python tools\\build_price_table.py            (uses C:\\ets2_src and C:\\ats_src)
     python tools\\build_price_table.py ETS2 D:\\my_extracted_ets2
     python tools\\build_price_table.py --compat-only     (only the parts map, compat_<game>.json.gz)
+    python tools\\build_price_table.py --hookups-only    (only hookups_<game>.json.gz, from the game)
 
 Writes fleet_manager/data/parts_<game>.json.gz : {"/def/vehicle/...sii": price, ...}
 and parts_info_<game>.json.gz : details the game shows for a truck (engine power/torque lines,
 gearbox/cabin/chassis name keys, fuel tank size) - {path: {"n": name, "i": [info], "t": litres}}.
 The English text for those keys ("@@transmission_powershift_g281_12@@" -> "PowerShift G281-12")
 is read from the game's own locale.scs (tools/hashfs.py) and stored in parts_info under "_locale".
+hookups_<game>.json.gz : {"light2.addon_hookup": 80, ...} - the lights, toys and horns an add-on
+part carries (a part's slot_hookup[] in the save), read straight from the installed game's .scs.
 Re-run after a game update or new DLC (extract the defs first with extract_scs.py --defs-only).
 """
 
@@ -370,6 +373,41 @@ def build_compat(game, src):
           f"({out.stat().st_size // 1024} KB)")
 
 
+HOOKUP_UNIT = re.compile(r"^\s*accessory_\w*hookup\w*\s*:\s*([\w.]+)\s*\{(.*?)^\s*\}", re.S | re.M)
+
+
+def build_hookups(game, src=None):
+    """{hookup unit: price} for the lights / toys / horns add-on parts carry (slot_hookup[] in the
+    save). The game counts them in a truck's price and sell value (5 x light2 = 400 on cab flares,
+    checked in ATS 2026-12-08). Read from the installed game's archives, base first, DLC after."""
+    sys.path.insert(0, str(ROOT))
+    from fleet_manager.hashfs import HashFS, path_hash
+    folder, d = GAME_DIRS[game], "/def/vehicle/addon_hookups"
+    out, files = {}, 0
+    arcs = sorted(folder.glob("*.scs"), key=lambda f: (f.name.startswith("dlc_"), f.name))
+    for f in arcs:
+        try:
+            with HashFS(f) as a:
+                if path_hash(d) not in a.entries:
+                    continue
+                for n in a.listdir(d):
+                    if n.startswith("/") or not n.endswith((".sui", ".sii")) \
+                            or path_hash(f"{d}/{n}") not in a.entries:  # listed here, stored elsewhere
+                        continue
+                    text = a.read(f"{d}/{n}").decode("utf-8", "replace")
+                    files += 1
+                    for name, body in HOOKUP_UNIT.findall(text):
+                        m = PRICE.search(body)
+                        out[name] = int(m.group(1)) if m else 0
+        except (OSError, ValueError) as e:
+            print(f"  {game}: skipped {f.name} ({e})")
+    OUT.mkdir(parents=True, exist_ok=True)
+    dest = OUT / f"hookups_{game.lower()}.json.gz"
+    with gzip.open(dest, "wt", encoding="utf-8") as fh:
+        json.dump(out, fh, separators=(",", ":"), sort_keys=True)
+    print(f"{game}: {len(out)} hookups from {files} files -> {dest}")
+
+
 def build(game, src):
     table, info, body_types = {}, {}, set()
     base = src / "def" / "vehicle"
@@ -435,11 +473,13 @@ def build(game, src):
     print(f"{game}: {len(table):,} parts ({len(info):,} with details) from {src} -> {out} "
           f"({out.stat().st_size // 1024} KB)")
     build_compat(game, src)
+    build_hookups(game)
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--compat-only"]
-    step = build_compat if "--compat-only" in sys.argv else build
+    args = [a for a in sys.argv[1:] if a not in ("--compat-only", "--hookups-only")]
+    step = (build_compat if "--compat-only" in sys.argv else
+            build_hookups if "--hookups-only" in sys.argv else build)
     if len(args) == 2:
         step(args[0].upper(), Path(args[1]))
     else:

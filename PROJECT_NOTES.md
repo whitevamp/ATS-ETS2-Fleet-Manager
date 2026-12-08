@@ -985,7 +985,8 @@ WRONG. The game's sell dialogs and vehicle cards (new vehicles, 0 km), against t
     (400 x 0.84 = 336; +10 left = the km error the Mack shows too) and NOT by wear.
     Searched and ruled out: paint (live color1 / color9 = 2,800), trailer cables (no price in
     common_trlr_cables*.sui), interior .sui includes, multi-unit defs. Not in any file: the game adds it.
-  - BUILT: fleet.MODEL_EXTRA {"kenworth.t680": 400, "kenworth.w900": 400}, added to the base in
+  - SUPERSEDED the same day - it was the cab-flare LIGHTS, see "Hookups" below. (Was: BUILT:
+    fleet.MODEL_EXTRA {"kenworth.t680": 400, "kenworth.w900": 400}, added to the base in
     trailer_value (vehicles only). App now = game on KW 01/03/04/05/07/08 to the dollar; 200k km
     +6..10 under (all brands); the user's two used Kenworths +16 / +22 like the Mack / Cascadia.
     Test: test_sell (W900 sells for 400 x km factor more). Not checked: Peterbilt 389 / 579 (same
@@ -1071,4 +1072,42 @@ RULE (fits all 32 trucks of tests 1+2):
   Used trailers (one price per kind = restore_price(template), sortable). restore_price works on a
   truck unchanged (no slave_trailer -> one unit). TRUCKS NOT CHECKED IN GAME: to check, compare one
   used truck's Total Restore in the game's service screen with the column. Test: test_used.
+
+## Hookups: the "Kenworth 400" solved (2026-12-08)
+- User's Peterbilt test (ATS testing001, new from the dealer, then the sell dialog):
+
+  | truck | dealer | app parts (before) | game sells | app sells (before) |
+  |---|---|---|---|---|
+  | 579 Day Cab | 112,906 | 112,506 | 110,106 | 109,706 |
+  | 389 Day Cab | 118,615 | 118,215 | 115,715 | 115,315 |
+  | 389 Low Roof Sleeper | 141,125 | 140,725 | 138,225 | 137,825 |
+  | 579 Stand Up Sleeper | 139,341 | 139,341 | 136,441 | 136,441 |
+  | 389 Day Cab used, 60,060 km | - | - | 106,078 | 105,678 |
+
+  The dealer price is 400 high too, so it's a part the app prices wrong. Only part slot all the
+  400 trucks share (T680 2014, W900, 579 Day, 389 Day / Low Roof) and the Mack / Cascadia / 579
+  Stand Up Sleeper lack: accessory/cabflares ("light adapter", 50). Its unit in the save carries
+  `slot_hookup[]: "light2.addon_hookup"` x 5 (slot_name[] slot_0..8); light2 = "Lumen Mark I",
+  price 80 in def/vehicle/addon_hookups/light.sui -> 5 x 80 = 400.
+- Hookups are units `accessory_hookup_data` / `accessory_hookup_int_data` (dashboard toys) /
+  `accessory_horn_hookup_data` with a price, in /def/vehicle/addon_hookups/*.sui (base + DLC).
+  A part's `refund` NEVER includes them (52 refunded parts with hookups in the ATS saves: refund =
+  the part's own price every time), so the app adds them on top of refund or list price.
+- BUILT: tools/build_price_table.py build_hookups (also `--hookups-only`) reads them straight from
+  the installed games' .scs (no extract) -> fleet_manager/data/hookups_<game>.json.gz (ATS 110,
+  ETS2 252). savegame.hookup_prices / hookup_price(game, part); price_detail and fleet._part_price
+  add them (so buy price, sell value, Total Restore and the ledger all include them). An unknown
+  hookup (mod) counts 0. MODEL_EXTRA removed.
+- CHECKED IN GAME (user, 2026-12-08): trucks with stored refunds AND hookups - testing001 W900 86"
+  Studio Sleepers 572715 sells for 147,145 and 103945 for 156,725, exactly the app's figures, so
+  hookups go on top of refunds too. Still not checked: Total Restore with hookups (1.1 x applied
+  to them too).
+
+## Per-part rounding up (2026-12-08)
+- The leftover km error (app 6-22 under on every brand with km, 0 at 0 km; trailers 3 under) fits
+  the game rounding UP each part's km-cut value: trailer_value sums ceil(price x (1 - km/1.25M))
+  per part (guard 1e-6 so whole values stay whole). Now: ETS2 trailer TEST1-4 exact; ATS trucks
+  at 0 km exact (12 KW + 4 Peterbilts, buy and sell); with km +0..+6 (KW 10 exact, KW 02 / 06 / 12
+  +4, Mack 35,905 km +2, Cascadia +2, Peterbilt 60,060 km +6). Rounding each part normally or
+  down, or 32-bit floats, fit worse. Remaining +0..6 not explained.
 
