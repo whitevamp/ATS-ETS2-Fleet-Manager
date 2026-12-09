@@ -344,6 +344,9 @@ Change parts on many vehicles at once.
   Priced at the game's restore price (checked in game), with no coinsurance.
 - The list shows each one's damage bar, the bill and what you pay. Highlight some to do only
   those; with none highlighted the whole list is done.
+- Hover a row for the same card as the other tabs: specs, part wear, condition stars and the
+  Repair all / Replace all prices. Everywhere, *Replace all* counts only the worn parts, as the
+  Repair tab bills.
 - In **ATS** your insurance pays part of the bill (10%, at least $1,000, read from the save).
   The game bills a truck and its trailer together; the app bills each one on its own, so a
   small bill can come out a little higher here. ETS2 has no coinsurance: you pay the bill.

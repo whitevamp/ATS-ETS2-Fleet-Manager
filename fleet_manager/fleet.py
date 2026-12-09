@@ -868,8 +868,8 @@ def plan_repair(save, mode="repair", units=None):
         s = service_prices(save, u)
         if mode == "repair":
             bill = s.repair_all
-        else:   # only groups with damage or wear get new parts (ETS2 STAR 09: engine 45% -> 17,040)
-            bill = sum(s.replace[g] for g, f in _service_groups(save, u) if _group_worn(save, u, f))
+        else:
+            bill = replace_bill(save, u, s)
         pay = service_to_pay(save, bill) if save.game == "ATS" else bill
         order.units.append((u, kind, bill, pay))
     return order
@@ -891,6 +891,13 @@ def _group_worn(save, unit, f, worn=True):
     """True if any unit of the set has damage in field f (worn=True: or worn-in wear)."""
     return any(_wear_of(save.doc[p], f) > 0 or (worn and _wear_of(save.doc[p], f + "_unfixable") > 0)
                for p in _chain(save, unit))
+
+
+def replace_bill(save, unit, sp=None):
+    """Replace all = new parts only in the groups with damage or worn-in wear (ETS2 STAR 09:
+    engine worn 45%, the rest 0 -> 17,040 = the engine row)."""
+    sp = sp or service_prices(save, unit)
+    return sum(sp.replace[g] for g, f in _service_groups(save, unit) if _group_worn(save, unit, f))
 
 
 def _needs_work(save, unit, worn):

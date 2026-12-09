@@ -31,15 +31,21 @@ def service_rows(s, unit):
         rows.append(("Repair all", money(s.game, sp.repair_all) + "  ("
                      + (f"damage {sp.damage}% -> {sp.after_repair}%, " if bar else "")
                      + "worn-in wear stays)"))
-    rows.append(("Replace all", money(s.game, sp.replace_all)
-                 + (f"  (damage {sp.damage}% -> 0%)" if bar and sp.damage else "")))
+    replace = fleet.replace_bill(s, unit, sp)   # only the worn groups, as the Repair tab bills
+    if replace:
+        rows.append(("Replace all", money(s.game, replace)
+                     + (f"  (damage {sp.damage}% -> 0%)" if bar and sp.damage else "")
+                     + ("" if replace == sp.replace_all else "  (worn parts only)")))
+    else:
+        rows.append(("Replace all", f"nothing worn  (all parts new: {money(s.game, sp.replace_all)})"))
     fixed, ratio = fleet.coinsurance(s)
     # ETS2 charges the full bill (no coinsurance on its service screen, though the save has the fields)
-    if ratio and s.game == "ATS":
+    if ratio and s.game == "ATS" and (sp.repair_all or replace):
         pay = lambda n: money(s.game, fleet.service_to_pay(s, n))
-        rows.append(("You pay", (f"repair {pay(sp.repair_all)}, " if sp.repair_all else "")
-                     + f"replace {pay(sp.replace_all)}  (coinsurance {money(s.game, fixed)} / "
-                     + f"{round(ratio * 100)}%)"))
+        parts = ([f"repair {pay(sp.repair_all)}"] if sp.repair_all else []) + \
+                ([f"replace {pay(replace)}"] if replace else [])
+        rows.append(("You pay", ", ".join(parts)
+                     + f"  (coinsurance {money(s.game, fixed)} / {round(ratio * 100)}%)"))
     return rows
 
 
@@ -1983,6 +1989,7 @@ class MainFrame(ttk.Frame):
         sb.pack(side="left", fill="y")
         tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
         self.repair_tv = tv
+        self.repair_tip = HoverCard(tv, self.repair_card)
         row = ttk.Frame(f)
         row.pack(anchor="w", pady=(4, 0))
         ttk.Button(row, text="Clear highlight",
@@ -2012,6 +2019,16 @@ class MainFrame(ttk.Frame):
         if sel:
             tv.selection_set(sel)
         self.update_previews()
+
+    def repair_card(self, unit):
+        """The same card as the other tabs: truck / trailer from Buy, car / bus from Cars & buses
+        (both end with the service screen's Repair / Replace rows)."""
+        if not unit or unit not in self.save.doc:
+            return None
+        kind = str(self.repair_tv.set(unit, "kind")).lower()
+        if kind in fleet.MOTOR_LISTS:
+            return self.motor_card(unit, self.save)
+        return self.vehicle_card(kind, unit)
 
     def plan_repair(self):
         order = getattr(self, "repair_order", None)
