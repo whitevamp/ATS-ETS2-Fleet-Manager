@@ -1414,7 +1414,7 @@ RULE (fits all 32 trucks of tests 1+2):
   was MaeLing-only). --zoom 14 --km 8, 237 towns, 916 MB (replaces the 110 MB file). Checked:
   Kiel z16 (Holstenstrasse, Falckstrasse...) and Reims still named. Profiles: whitevamp47,
   testing001-003 own 237 garages each.
-- Street maps from the app (2026-12-08): Fleet tab "Offline street map..." -> StreetMapDialog
+- Street maps from the app (2026-12-08): Fleet tab "Download offline street map..." (renamed 12-09) -> StreetMapDialog
   (gui.py, not modal, one at a time). Shared code moved to fleet_manager/streetmaps.py
   (REGION, DETAIL levels standard=(z14, 8 km) / full=(z15, 17 km), latest_build, plan_base,
   plan_detail, towns_of(save), towns_all_profiles, download(plan, progress, cancel) via a .part

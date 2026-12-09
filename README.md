@@ -388,7 +388,7 @@ Change parts on many vehicles at once.
   - The app shows the page from a small web server of its own on `127.0.0.1` (your PC only; it
     serves just the map page, its map code and the street maps, and stops when the app
     closes). Open the map with the button rather than the saved file: the street map needs it.
-  - **Downloading the offline street map:** Fleet tab, **Offline street map...** (for the
+  - **Downloading the offline street map:** Fleet tab, **Download offline street map...** (for the
     loaded save's game). Tick what you want, press **Check size**, then **Download**; a bar
     shows the progress and **Stop** stops it (your old file is kept). It shows what you
     already have. There are two parts:
@@ -544,7 +544,7 @@ All of these are stored next to the app:
 | `settings.json` | App settings, such as remembered choices on the tabs. |
 | `steam_names.json` | Mod names from the Steam Workshop. Only made if you tick that box. |
 | `cache\` | Cached mod file lists, which make the clash check fast, and the fleet map page. Safe to delete. |
-| `maps\` | Offline street maps for the fleet map, if you downloaded them (Fleet tab, *Offline street map...*). Safe to delete. |
+| `maps\` | Offline street maps for the fleet map, if you downloaded them (Fleet tab, *Download offline street map...*). Safe to delete. |
 
 ---
 

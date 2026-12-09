@@ -1,5 +1,5 @@
 """Download the offline street map for the fleet map from the command line. The app does the
-same from the Fleet tab: "Offline street map...".
+same from the Fleet tab: "Download offline street map...".
 
     python tools/get_street_map.py ATS
     python tools/get_street_map.py ETS2

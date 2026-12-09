@@ -1,4 +1,4 @@
-"""Downloading the fleet map's offline street maps (the window's "Offline street map..." and
+"""Downloading the fleet map's offline street maps (the window's "Download offline street map..." and
 tools/get_street_map.py use this).
 
 Two files per game in maps/: <game>.pmtiles, the roads and towns of the whole game region, and

@@ -2200,7 +2200,7 @@ class MainFrame(ttk.Frame):
                    command=lambda: tv.selection_remove(tv.selection())).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Export list to CSV...", command=self.fleet_export).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Open fleet map", command=self.fleet_map).pack(side="left", padx=(6, 0))
-        ttk.Button(row, text="Offline street map...", command=self.street_map_dialog).pack(side="left", padx=(6, 0))
+        ttk.Button(row, text="Download offline street map...", command=self.street_map_dialog).pack(side="left", padx=(6, 0))
         self.fleet_rows, self.fleet_for = None, None   # the rows and the save state they were built for
         self.fleet_sort, self.fleet_desc = None, False
         return f
