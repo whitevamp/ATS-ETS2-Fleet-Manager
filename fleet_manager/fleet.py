@@ -913,6 +913,44 @@ def _zero(u, key):
         u.set(key, "0")
 
 
+# ------------------------------------------------------------------------------- fleet overview
+@dataclass
+class FleetRow:
+    unit: str
+    kind: str           # truck / trailer / car / bus
+    name: str
+    plate: str
+    where: str          # garage city, or for cars / buses where they are
+    km: int             # the real odometer (what the cards show as Mileage)
+    stars: int          # condition stars (count the km since the last Total Restore)
+    damage: int | None  # the service screen's damage bar, % (None: trailers, no bar)
+    repair: int         # Repair all bill
+    sells: int          # what the game pays (0 for one added free with this tool)
+    restore: int        # Total Restore price
+    price: int          # what it costs new
+    like_new: bool = False  # no damage, no worn-in wear, no km on the condition: restore changes nothing
+
+
+def fleet_rows(save):
+    """One row per truck, trailer set, car and bus: the numbers the other tabs show, together."""
+    from .savegame import _plate_text
+    where = {t.unit: t.garage for k in ("truck", "trailer") for t in save.templates(k)}
+    units = _repair_units(save)
+    sells = sale_values(save, [u for u, _ in units])
+    out = []
+    for u, kind in units:
+        v = save.doc[u]
+        sp = service_prices(save, u)
+        out.append(FleetRow(
+            u, kind, trailer_name(save, u) if kind == "trailer" else truck_name(save, u),
+            _plate_text(v.get("license_plate")) or "",
+            motor_status(save, u) if kind in MOTOR_LISTS else where.get(u, ""),
+            int(v.get("odometer", "0") or 0), condition_stars(save, u), sp.damage, sp.repair_all,
+            sells[u], restore_price(save, u), save.price(u),
+            not _needs_work(save, u, worn=True) and not any(integrity_km(save.doc[p]) for p in _chain(save, u))))
+    return out
+
+
 def apply_repair(save, order, charge=False):
     """Clear the order's damage (and for "replace" the worn-in wear) on every unit of each set.
     charge=True takes what you pay from the bank. Returns the units fixed."""
@@ -2774,11 +2812,16 @@ def _body_sets(save, trailer):
 
 def body_set_name(game, key):
     """'scs.box|reefer_s' -> 'Refrigerated, Side Door' (the game's body set name)."""
-    from .savegame import compat
+    from .savegame import compat, part_info
     model, sid = key.split("|", 1)
     for conf in compat(game).get("trailer_configs", {}).get(model, {}).values():
         if sid in conf["sets"]:
-            n = conf["sets"][sid]["name"]
+            # the body part's own name is what the configurator lists (ATS: the set says
+            # "Curtainsider" / "Dry Freighter" / "Refrigerated", the game "Sliding Tarp" / "Dry Van" /
+            # "Reefer" - user, 2026-12-08); ETS2 names are the same either way
+            body = (conf["sets"][sid].get("body") or [None])[0]
+            n = part_info(game).get(body, {}).get("n") if body else None
+            n = n or conf["sets"][sid]["name"]
             return _key_name(n, "", game) if "@@" in n else n
     return sid
 

@@ -526,6 +526,7 @@ class MainFrame(ttk.Frame):
         nb.add(self.build_swap_tab(nb), text="  Swap parts  ")
         nb.add(self.build_sell_tab(nb), text="  Sell  ")
         nb.add(self.build_repair_tab(nb), text="  Repair  ")
+        nb.add(self.build_fleet_tab(nb), text="  Fleet  ")
         nb.add(self.build_motor_tab(nb), text="  Cars & buses  ")
         nb.add(self.build_driver_tab(nb), text="  Drivers  ")
         nb.add(self.build_unlock_tab(nb), text="  Unlocks  ")
@@ -533,6 +534,9 @@ class MainFrame(ttk.Frame):
         # the mod list is read the first time the tab is opened (a second or two)
         nb.bind("<<NotebookTabChanged>>",
                 lambda e: self.load_mods() if nb.select() == str(self.mods_tab) else None, add="+")
+        # the fleet overview is built when its tab is shown (a few seconds in a fleet of thousands)
+        self.tabs = nb
+        nb.bind("<<NotebookTabChanged>>", lambda e: self.fill_fleet(), add="+")
         return nb
 
     def template_tree(self, parent, kind, multi=None, height=9, src=None, sells=False):
@@ -2080,6 +2084,124 @@ class MainFrame(ttk.Frame):
         paid = f" (-{money(self.save.game, order.total)})" if charge and order.total else ""
         self.state["changes"].append(f"{what} {order.count} vehicle(s){paid}")
         self.refresh_all()
+
+    # ------------------------------------------------------------ fleet overview
+    FLEET_COLS = (("kind", "Type", 60, "w"), ("model", "Vehicle", 230, "w"), ("plate", "Plate", 85, "w"),
+                  ("where", "Where", 100, "w"), ("km", "km", 80, "e"), ("stars", "Condition", 80, "w"),
+                  ("damage", "Damage", 60, "e"), ("repair", "Repair", 80, "e"), ("sells", "Sells for", 90, "e"),
+                  ("restore", "Total Restore", 95, "e"), ("price", "New price", 90, "e"))
+
+    def build_fleet_tab(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        self.fleet_tab = f
+        row = ttk.Frame(f)
+        row.pack(anchor="w")
+        ttk.Label(row, text="Show:", style="Head.TLabel").pack(side="left")
+        self.fleet_show = tk.StringVar(value="all")
+        for text, val in (("Everything", "all"), ("Trucks", "truck"), ("Trailers", "trailer"),
+                          ("Cars & buses", "motor"), ("Damaged (Repair)", "damaged"),
+                          ("Worn or has km (Total Restore)", "worn"), ("Below 5 stars", "stars")):
+            ttk.Radiobutton(row, text=text, value=val, variable=self.fleet_show,
+                            command=self.show_fleet).pack(side="left", padx=(8, 4))
+        ttk.Label(f, foreground="#666", justify="left", wraplength=int(760 * S), text=(
+            "Every truck, trailer set, car and bus you own, with the numbers the other tabs show: condition "
+            "stars, damage, the repair bill, what it sells for, the Total Restore price. Click a heading to "
+            "sort (again to reverse); hover a row for its card.")).pack(anchor="w", pady=(4, 0))
+        ttk.Label(f, foreground="#666", justify="left", wraplength=int(760 * S), text=(
+            "Repair and Total Restore are different, as in the game: Repair fixes crash DAMAGE only (the "
+            "Damage and Repair columns) - a truck that never crashed has nothing to repair. Total Restore "
+            "makes it like new: damage, the wear from driving and the km its condition counts (its stars "
+            "and sale value). The game offers it for any vehicle, so every row has a Total Restore price; "
+            "'like new' means it would change nothing.")).pack(anchor="w", pady=(2, 4))
+        box = ttk.Frame(f)
+        box.pack(fill="both", expand=True)
+        tv = ttk.Treeview(box, columns=[c for c, *_ in self.FLEET_COLS], show="headings", selectmode="extended")
+        for c, title, w, a in self.FLEET_COLS:
+            tv.heading(c, text=title, command=lambda c=c: self.sort_fleet(c))
+            tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.fleet_tv = tv
+        self.fleet_tip = HoverCard(tv, self.fleet_card)
+        self.fleet_sum = ttk.Label(f, justify="left", wraplength=int(760 * S))
+        self.fleet_sum.pack(anchor="w", fill="x", pady=(8, 0))
+        self.fleet_rows, self.fleet_for = None, None   # the rows and the save state they were built for
+        self.fleet_sort, self.fleet_desc = None, False
+        return f
+
+    def fill_fleet(self, force=False):
+        """(Re)build the rows if the tab is showing and the save changed since."""
+        if not hasattr(self, "tabs") or self.tabs.select() != str(self.fleet_tab):
+            return
+        stamp = (id(self.save), getattr(self, "fleet_gen", 0))   # fleet_gen: +1 on every refresh_all
+        if force or self.fleet_for != stamp:
+            with self.busy("Reading the fleet..."):
+                self.fleet_rows = fleet.fleet_rows(self.save)
+                self.fleet_kind = {r.unit: r.kind for r in self.fleet_rows}
+            self.fleet_for = stamp
+        self.show_fleet()
+
+    def sort_fleet(self, col):
+        self.fleet_desc = (not self.fleet_desc) if self.fleet_sort == col else False
+        self.fleet_sort = col
+        self.show_fleet()
+
+    def show_fleet(self):
+        if self.fleet_rows is None:
+            return
+        g, show = self.save.game, self.fleet_show.get()
+        rows = [r for r in self.fleet_rows if
+                show == "all" or r.kind == show or (show == "motor" and r.kind in fleet.MOTOR_LISTS)
+                or (show == "damaged" and r.repair) or (show == "worn" and not r.like_new)
+                or (show == "stars" and r.stars < 5)]
+        col = self.fleet_sort
+        if col:
+            attr = {"kind": "kind", "model": "name"}.get(col, col)
+            key = lambda r: (getattr(r, attr) is None, getattr(r, attr) or 0) \
+                if attr not in ("kind", "name", "plate", "where") else str(getattr(r, attr)).lower()
+            rows = sorted(rows, key=key, reverse=self.fleet_desc)
+        tv = self.fleet_tv
+        keep = set(tv.selection())
+        tv.delete(*tv.get_children())
+        dist = (lambda km: f"{km:,}") if g == "ETS2" else (lambda km: f"{round(km * 0.621371):,}")
+        tv.heading("km", text="km" if g == "ETS2" else "miles")
+        for r in rows:
+            tv.insert("", "end", iid=r.unit, values=(
+                r.kind.capitalize(), r.name, r.plate or "-", r.where or "-", dist(r.km),
+                fleet.star_text(r.stars), "" if r.damage is None else f"{r.damage}%",
+                money(g, r.repair) if r.repair else "-", money(g, r.sells),
+                "like new" if r.like_new else money(g, r.restore), money(g, r.price)))
+        sel = [u for u in keep if tv.exists(u)]
+        if sel:
+            tv.selection_set(sel)
+        n = lambda k: sum(1 for r in rows if r.kind == k)
+        counts = ", ".join(f"{n(k)} {fleet.plural(k) if n(k) != 1 else k}" for k in
+                           ("truck", "trailer", *fleet.MOTOR_LISTS) if n(k))
+        empty = {"damaged": "Nothing is damaged. Damage comes from crashes, and Repair fixes only that. "
+                            "Wear from driving and km are what Total Restore fixes: see 'Worn or has km'.",
+                 "worn": "Everything is like new: no damage, no wear, no km on its condition.",
+                 "stars": "Everything has 5 stars."}
+        if not rows and show in empty:
+            self.fleet_sum.configure(text=empty[show])
+            return
+        worn = [r for r in rows if not r.like_new]
+        self.fleet_sum.configure(text=(
+            f"{len(rows)} shown ({counts or 'none'})\n"
+            f"Sells for {money(g, sum(r.sells for r in rows))} in all   -   new price "
+            f"{money(g, sum(r.price for r in rows))}\n"
+            f"Damaged (Repair): {sum(1 for r in rows if r.repair)}, {money(g, sum(r.repair for r in rows))} "
+            f"before any coinsurance   -   not like new (Total Restore): {len(worn)}, "
+            f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"))
+
+    def fleet_card(self, unit):
+        if not unit or unit not in self.save.doc:
+            return None
+        kind = getattr(self, "fleet_kind", {}).get(unit)
+        if kind in fleet.MOTOR_LISTS:
+            return self.motor_card(unit, self.save)
+        return self.vehicle_card(kind, unit) if kind else None
 
     # ------------------------------------------------------------ cars and buses
     def build_motor_tab(self, nb):
@@ -3708,6 +3830,8 @@ class MainFrame(ttk.Frame):
         self.fill_used_trailers()
         self.fill_motor()
         self.fill_repair()
+        self.fleet_gen = getattr(self, "fleet_gen", 0) + 1
+        self.fill_fleet()
         self.fill_garages()
         ch = self.state["changes"]
         self.changes_lbl.configure(

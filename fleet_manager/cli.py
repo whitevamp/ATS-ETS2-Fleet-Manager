@@ -612,6 +612,24 @@ def sell(save, state):
     print("  Done (in memory). Use W to write the save.")
 
 
+def fleet_list(save):
+    rows = fleet.fleet_rows(save)
+    a = ask("Sort by [N]ame, [S]ells for, [R]epair, [C]ondition, [T]otal restore", "n").lower()[:1]
+    key = {"s": lambda r: -r.sells, "r": lambda r: -r.repair, "c": lambda r: r.stars,
+           "t": lambda r: -r.restore}.get(a, lambda r: (r.kind, r.name.lower()))
+    km = "km" if save.game == "ETS2" else "miles"
+    dist = (lambda k: k) if save.game == "ETS2" else (lambda k: round(k * 0.621371))
+    print(f"\n  {'type':<8}{'vehicle':<34}{'plate':<12}{km:>10}  {'cond':<6}{'dmg':>5}"
+          f"{'repair':>11}{'sells for':>13}{'restore':>13}")
+    for r in sorted(rows, key=key):
+        print(f"  {r.kind:<8}{r.name[:33]:<34}{(r.plate or '-')[:11]:<12}{dist(r.km):>10,}  {r.stars}/5   "
+              f"{'' if r.damage is None else str(r.damage) + '%':>4}{money(save, r.repair) if r.repair else '-':>11}"
+              f"{money(save, r.sells):>13}{money(save, r.restore):>13}")
+    print(f"  {len(rows)} in all - sells for {money(save, sum(r.sells for r in rows))}, "
+          f"{sum(1 for r in rows if r.repair)} to repair ({money(save, sum(r.repair for r in rows))}), "
+          f"{sum(1 for r in rows if r.stars < 5)} below 5 stars")
+
+
 def repair_fleet(save, state):
     a = ask("[R]epair damage, re[P]lace worn parts or [T]otal restore", "r").lower()[:1]
     mode = {"p": "replace", "t": "restore"}.get(a, "repair")
@@ -985,7 +1003,7 @@ def main(argv=None):
         pending = f"  ({len(state['changes'])} unsaved change(s))" if state["changes"] else ""
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
-              f"[7] Swap parts   [8] Sell   [F] Repair fleet   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
+              f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
               f"[A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
@@ -1008,6 +1026,8 @@ def main(argv=None):
             sell(save, state)
         elif c == "f":
             repair_fleet(save, state)
+        elif c == "l":
+            fleet_list(save)
         elif c == "9":
             drivers_menu(save, state)
         elif c == "v":

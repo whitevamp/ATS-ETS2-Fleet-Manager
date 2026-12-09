@@ -406,6 +406,23 @@ def test_repair(work):
     check(not [x for x in fleet.validate(s2) if x not in base], "repair: no new oddities")
 
 
+def test_fleet_overview(work):
+    print("\n== fleet overview (ATS fleet save)")
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    rows = fleet.fleet_rows(s)
+    trailers = [x for x in s.player.get_array("trailers") if x in s.doc]
+    rear = {u for x in trailers for u in fleet._trailer_chain(s, x)[1:]}
+    want = (len([x for x in s.player.get_array("trucks") if x in s.doc]) + len(set(trailers) - rear)
+            + sum(len(s.player.get_array(k)) for k in fleet.MOTOR_LISTS.values()))
+    check(len(rows) == want, f"overview: one row per truck, trailer set, car and bus ({len(rows)})")
+    r = rows[0]
+    check(r.sells == fleet.sale_values(s, [r.unit])[r.unit] and r.restore == fleet.restore_price(s, r.unit)
+          and r.repair == fleet.service_prices(s, r.unit).repair_all
+          and r.stars == fleet.condition_stars(s, r.unit),
+          "overview: the same numbers as the Sell / Repair tabs and the cards")
+
+
 def test_purchase_record(work):
     print("\n== purchase record: Free-mode buys sell for 0 (ATS fleet save)")
     slot = copy_slot(ATS_FLEET, work)
@@ -1741,7 +1758,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

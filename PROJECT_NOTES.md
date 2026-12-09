@@ -1284,3 +1284,35 @@ RULE (fits all 32 trucks of tests 1+2):
   = the app with integrity_odometer exactly (with the odometer it would be 0: 1.25M = the sell
   limit). trailer_value uses integrity_km. The hover card's Mileage line keeps the odometer.
 
+## Fleet overview (built 2026-12-08, user asked)
+- fleet.fleet_rows(save) -> [FleetRow]: one per truck, car, bus and FIRST unit of each trailer set
+  (_repair_units). Columns reuse checked numbers: sale_values (ledger: free = 0), restore_price,
+  service_prices (damage bar, repair_all), condition_stars (integrity km), save.price; km = the
+  real odometer; where = template garage, or motor_status for cars / buses.
+- Window: "Fleet" tab after Repair. Filled lazily on <<NotebookTabChanged>> and on refresh_all
+  only while the tab is showing; stamp (id(save), fleet_gen) with fleet_gen += 1 per refresh_all,
+  so writing the save (changes list emptied) can't leave stale rows. Sortable headings, filters
+  (all / trucks / trailers / cars & buses / needs repair / below 5 stars), totals, hover card
+  (vehicle_card / motor_card by kind).
+- Speed: 0.06 s for 23 vehicles, 3.9 s for the ETS2 profile with 4,747 trailers.
+- Text menu: [L] Fleet list, sort by name / sells for / repair / condition / restore.
+
+## Trailer body swaps checked in game (user, 2026-12-08)
+- ATS (testing001, bought A-PLO-18 Flatbed $30,700 + A-KRB-18 Dry Van $41,380): Flatbed $3,000 ->
+  Sliding Tarp $15,000: Price 15,880, Refunds -3,880, Total 12,000; -> Aluminum Flatbed 7,000:
+  Refunds -3,000, Total 4,000; Dry Van $20,000 -> Insulated 30,000: Refunds -20,000, Total 10,000;
+  -> Reefer 40,000: Price 64,000, Refunds -22,000, Total 42,000. = 100% back (the assumption).
+- ETS2 (MaeLing, bought STD Insulated EUR 88,310): Insulated 50,000 -> Curtainsider 5,000: Price
+  5,440, Refunds -30,264 (60% of 50,440), Total -24,824.
+- plan_body_swap gave all 5 totals exactly (12,000 / 4,000 / 10,000 / 42,000 / -24,824).
+- Names: ATS sets are named "Curtainsider" / "Dry Freighter" / "Refrigerated" in the trailer
+  config, the configurator lists the BODY PART names "Sliding Tarp" / "Dry Van" / "Reefer".
+  body_set_name now uses the body part's name (ETS2 names unchanged by this).
+- Fleet tab: user found "Needs repair" empty on a repaired fleet while every row has a Total
+  Restore price -> filters renamed "Damaged (Repair)" / "Worn or has km (Total Restore)", an
+  explainer line, "like new" in the restore column (FleetRow.like_new: no damage, no worn-in, no
+  integrity km), and an empty filter says why.
+- Not testable as asked: "Replace all on one worn part" (a bump always damages 3+ parts); ATS
+  restore coinsurance (needs bank before / after a restore - the dialog only shows the total);
+  "Maintenance +%" only shows on dealer offers, not owned trucks.
+

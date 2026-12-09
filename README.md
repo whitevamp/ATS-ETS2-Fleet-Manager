@@ -115,7 +115,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair or replace the whole fleet, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair, replace or restore the whole fleet, a fleet overview list, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -289,7 +289,9 @@ Change parts on many vehicles at once.
   - Paint on a trailer set is charged per unit, as in the game: a double costs 2× and an
     HCT 3×.
   - A body swap is priced as the game's trailer shop prices it, extras included. It was
-    checked to the euro against an in-game HCT reefer → curtainsider change.
+    checked to the euro against an in-game HCT reefer → curtainsider change, and in ATS
+    on four body changes (flatbed → sliding tarp or aluminum, dry van → insulated or reefer).
+    Bodies are named as the game's configurator names them (ATS: Sliding Tarp, Dry Van, Reefer).
 - **Body swaps and extras**:
   - Extras that don't fit the new body are swapped for the new body's own part, or
     removed. Examples are a reefer's cooling unit, or a banner that only fits the old body.
@@ -351,6 +353,25 @@ Change parts on many vehicles at once.
   The game bills a truck and its trailer together; the app bills each one on its own, so a
   small bill can come out a little higher here. ETS2 has no coinsurance: you pay the bill.
 - **Free** mode leaves the bank alone; **Charge** takes what you pay from it.
+
+### Fleet
+
+- **Everything you own in one table**: every truck, trailer set, car and bus with its plate,
+  where it is, km, condition stars, damage %, the repair bill, what it sells for, the Total
+  Restore price and the new price.
+- Click a heading to sort by it (click again to reverse). Sort by *Repair* to see the most
+  damaged first, or by *Sells for* to find the most valuable.
+- **Show**: everything, trucks, trailers, cars & buses, *Damaged (Repair)*, *Worn or has km
+  (Total Restore)*, or below 5 stars.
+- **Repair and Total Restore are different**, as in the game. Repair fixes crash damage only, so
+  a truck that never crashed has nothing to repair. Total Restore makes it like new: damage, the
+  wear from driving, and the km its stars and sale value count. The game offers Total Restore for
+  any vehicle, so every row has a price; *like new* means a restore would change nothing.
+- The totals below the list add up what is shown: what it all sells for, the new price, the
+  repair bills and the restore price.
+- Hover a row for its card. The text menu has the same list under **[L] Fleet list**.
+- A big fleet (thousands of trailers) takes a few seconds to read: the list fills when you open
+  the tab, and again after a change.
 
 ### Cars & buses
 
