@@ -599,9 +599,12 @@ WEAR_PARTS = {
     "vehicle": {"engine_wear": "/engine/", "transmission_wear": "/transmission/",
                 "chassis_wear": "/chassis/", "cabin_wear": "/cabin/"},
 }
-# wheel parts that lose the wheels' repairable damage (f_/r_ tire, hub, nuts; the disc = rim doesn't).
-# Fits as well as "tyres x 1.12 x damage" - the 5 test trucks all had the same wheels, so not settled.
-TRUCK_WHEEL_PARTS = ("_tire/", "_hub/", "_nuts/")
+# the tyres lose TRUCK_TYRE_LOSS x the wheels' repairable damage; hubs, nuts and discs (rims) nothing.
+# Settled by a crashed Volvo 9700 bus (expensive hubs / nuts: "tyres + hubs + nuts x damage" was 319
+# low); 1.13 fits 6 crashed trucks, 2 cars and the bus within 6 (2026-12-08). Worn-in wheel wear
+# doesn't count (with it the KW test trucks came out 910 low).
+TRUCK_WHEEL_PARTS = ("_tire/",)
+TRUCK_TYRE_LOSS = 1.13
 TRUCK_MAX_LOSS = 0.9       # a truck part never loses more than 90% of its price to wear
 
 
@@ -666,7 +669,7 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
             path = save.doc[a].get("data_path", "")
             if not is_trailer:
                 # trucks: each worn part (engine, gearbox, chassis, cabin) loses (repairable +
-                # 2 x worn-in) x its price, at most 90% of it; tyres / hubs / nuts lose the wheels'
+                # 2 x worn-in) x its price, at most 90% of it; the tyres lose 1.13 x the wheels'
                 # repairable damage only (worn-in wheel wear doesn't count); each part's value is
                 # rounded up (5 damaged ATS trucks, 1% .. 99% damage, 2026-12-08).
                 field_ = next((f for f, folder in where.items() if folder in path), None)
@@ -677,7 +680,7 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
                     loss = min(d + 2 * w, TRUCK_MAX_LOSS)
                 elif any(x in path for x in TRUCK_WHEEL_PARTS):
                     d = _wear_of(u, "wheels_wear") if damage is None else damage
-                    loss = min(d, TRUCK_MAX_LOSS)
+                    loss = min(TRUCK_TYRE_LOSS * d, TRUCK_MAX_LOSS)
                 value += math.ceil(price * left - price * loss - 1e-6)
                 continue
             # each part's km-cut value rounded UP: the 4 trailer tests exact (were 3 under), trucks
@@ -699,12 +702,72 @@ def restore_price(save, trailer):
     """The game's Total Restore price (all parts of all coupled units, paint included).
     Measured on trailers; trucks priced the same way, without their lights / toys / horns: checked
     in game on 13 ATS trucks (testing001, 2026-12-08), all within 1."""
-    out = 0.0
+    out = 0
     for unit in _trailer_chain(save, trailer):
         for a in save.doc[unit].get_array("accessories"):
             if a in save.doc:
-                out += RESTORE_PART_FIXED + RESTORE_PART_COEF * _part_price(save, a, hookups=False)
-    return math.floor(out + 1e-6)  # rounded down: 13 trucks exact (round() was 1 high on 8)
+                # each part rounded down: 13 trucks + a car exact (round() of the total was 1
+                # high on 8 trucks, floor of the total 1 high on the Ford F150)
+                out += math.floor(RESTORE_PART_FIXED
+                                  + RESTORE_PART_COEF * _part_price(save, a, hookups=False) + 1e-6)
+    return out
+
+
+# The service screen of a truck / car / bus (checked in game on a bus and 2 cars, 2026-12-08, all
+# 15 rows exact): per group, Repair = sum of floor(part price x its repairable damage) and clears
+# the damage only (worn-in wear stays); Replace = the parts' full price and clears both. The wheels
+# row is the tyres only, each with its own axle's wear. Prices without lights / toys / horns.
+SERVICE_GROUPS = (("engine", "engine_wear"), ("gearbox", "transmission_wear"),
+                  ("chassis", "chassis_wear"), ("cabin", "cabin_wear"), ("wheels", "wheels_wear"))
+
+
+@dataclass
+class ServicePrices:
+    repair: dict            # group -> repair price
+    replace: dict           # group -> replace price
+    damage: int             # the service screen's damage bar now, %
+    after_repair: int       # ... after Repair all (the worn-in wear left)
+
+    @property
+    def repair_all(self):
+        return sum(self.repair.values())
+
+    @property
+    def replace_all(self):
+        return sum(self.replace.values())
+
+
+def service_prices(save, unit):
+    """What the game's service screen shows for a truck / car / bus: Repair and Replace per group,
+    and the damage bar = ceil(mean over the 5 groups of repairable + worn-in wear) (wheels: worst
+    axle), now and after Repair all. Not for trailers (not checked)."""
+    u = save.doc[unit]
+    folders = WEAR_PARTS["vehicle"]
+    repair = {g: 0 for g, _ in SERVICE_GROUPS}
+    replace = dict(repair)
+    tyres = []
+    for a in u.get_array("accessories"):
+        if a not in save.doc:
+            continue
+        path = save.doc[a].get("data_path", "")
+        price = _part_price(save, a, hookups=False)
+        field_ = next((f for f, folder in folders.items() if folder in path), None)
+        if field_:
+            g = next(g for g, f in SERVICE_GROUPS if f == field_)
+            repair[g] += math.floor(price * _wear_of(u, field_) + 1e-6)
+            replace[g] += price
+        elif "_tire/" in path:
+            tyres.append(price)
+    axles = [_hexf(x) for x in u.get_array("wheels_wear")]
+    for i, price in enumerate(tyres):
+        d = axles[i] if len(axles) == len(tyres) else _wear_of(u, "wheels_wear")
+        repair["wheels"] += math.floor(price * d + 1e-6)
+        replace["wheels"] += price
+    both = sum(_wear_of(u, f) + _wear_of(u, f + "_unfixable") for _, f in SERVICE_GROUPS)
+    worn = sum(_wear_of(u, f + "_unfixable") for _, f in SERVICE_GROUPS)
+    # wear is stored as float32 (0.05 reads 0.0500000007): round off that noise before rounding up
+    pct = lambda x: math.ceil(round(x / len(SERVICE_GROUPS) * 100, 4))
+    return ServicePrices(repair, replace, pct(both), pct(worn))
 
 
 # ------------------------------------------------------------------------------- used trailers

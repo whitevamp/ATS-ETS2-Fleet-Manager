@@ -219,9 +219,14 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   Those are shown in **green**.
 - A **Condition** column shows the game's condition stars (★★★★☆). The hover cards for
   your own trucks and trailers show them too.
+- The hover cards of your own trucks, cars and buses also show the game's service prices:
+  **Repair all** (each part's price × its damage; it fixes the damage but leaves the worn-in
+  wear, so the damage bar ends at a few %) and **Replace all** (the parts' full price; back
+  to 0%). The wheels are the tyres only. Checked in game on a bus and two cars, every row
+  exact. Cars in ATS cost less at the garage (about 10%, at least $1,000 - not confirmed yet).
 - A **Total Restore** column shows what the game's service charges to make the truck like
-  new: $1,000 plus 1.1 × the price of every part, paint included but lights, toys and horns
-  left out. Checked in game on 13 trucks, all exact.
+  new: $1,000 plus 1.1 × the price of every part (each rounded down), paint included but
+  lights, toys and horns left out. Checked in game on 13 trucks, a car and a bus, all exact.
 - The same count choices and driver hiring as Buy trucks.
 
 ### Buy trailers
@@ -314,9 +319,9 @@ Change parts on many vehicles at once.
 - Sale value is what the game pays: the vehicle's price without its paint job, less 1% per
   12,500 km, less wear and damage on the engine, gearbox, chassis and cabin (trailers: chassis
   and body). On a truck each part loses at most 90% of its price, and crash damage to the
-  wheels counts too (their worn-in wear doesn't). Checked in game on new, used and crashed
-  trucks and on trailers: exact to the dollar for new vehicles, and within about 10 once
-  they have km or damage. Each part's value is rounded up, as the game does. Lights, toys
+  wheels lowers the tyres' value (their worn-in wear doesn't count). Checked in game on new,
+  used and crashed trucks, cars, a bus and trailers: exact to the dollar for new vehicles,
+  and within about 5 once they have km or damage. Each part's value is rounded up, as the game does. Lights, toys
   and horns fitted on a part count too (see the fun facts below).
 - Your own truck and trailer, and the one you are driving, are never sold.
 - **Purchase record**: anything you added in **Free** mode sells for **0**, so free trucks
@@ -336,8 +341,8 @@ Change parts on many vehicles at once.
 - **Sell** them for what the game pays: the price without the paint job (checked in game).
   The list has a **Sells for** column.
   The car or bus parked on the map is never sold.
-- **Hover** over one for its card: engine, gearbox, tank, km, wear, condition and what it
-  sells for. The car and bus list on *Swap parts* has the same card.
+- **Hover** over one for its card: engine, gearbox, tank, km, wear, condition, repair and
+  replace prices and what it sells for. The car and bus list on *Swap parts* has the same card.
 - **Change their parts** on the *Swap parts* tab (choose Cars / Buses there).
 
 ### Drivers

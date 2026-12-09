@@ -1162,3 +1162,51 @@ RULE (fits all 32 trucks of tests 1+2):
   1.12 x damage (same wheels on all 5 trucks, can't tell apart). Outlier: 103204 +69 (app 69 under) -
   maybe its save didn't match the sale. Trailers keep their own rule (no cap / wheels; checked
   before). BUILT: fleet.trailer_value truck branch, TRUCK_WHEEL_PARTS, TRUCK_MAX_LOSS; test_sell.
+
+## Cars checked in game (user, ATS testing001 saves 15 / 16, 2026-12-08)
+- Ford F150 2023 Lariat SuperCrew (showroom 75,450, paint 4,400): new 71,050 = app exactly (the
+  garage's "Current value" = the sell price); crashed (023 CJR, engine .338 / gearbox .203 / chassis
+  .695 / cabin .556 / wheels .104, gauge "Damage report 72%") 51,470, app 51,482 (+12 high); 493 UJV
+  (damage report 29%) 63,025, app 63,030 (+5) - the truck rules hold for cars, same small error as the
+  crashed trucks. Total Restore 118,994 at 12% and 40% damage: app was 118,995 with floor(total) ->
+  now each part's (1000 + 1.1 x price) is floored: F150 exact, the 13 trucks still exact.
+- Condition stars: all 5 stars in these tests (as the app says); not tested with worn-in wear.
+- Buses: see below.
+
+## Bus checked in game (user, ETS2 profile 4D61654C696E67 save 12, 2026-12-08)
+- Volvo 9700 DD 4.0m (showroom 481,310, paint 6,600): new 474,710 = app exactly; Total Restore
+  573,439 = app exactly (at 29% and 40% damage). Crashed BA-737-FZ (engine .312 / gearbox .187 /
+  chassis .721 / cabin .577 / wheels .108 + .0073 worn-in; garage "Damage report 75%") 258,201.
+  (The 42% sale, 352,174, has no save.) Old rule (tyres + hubs + nuts x damage) gave 257,882 =
+  319 low: the bus's hubs / nuts are dear (1,875 + 1,950 vs 6,500 of tyres), so it settled the open
+  question above - only the tyres lose, x ~1.13 x damage. Fit over all 9 crashed vehicles
+  (6 trucks, 2 F150s, bus; 103204 left out): x1.12 -6..+4, x1.135 +0..+6 -> TRUCK_TYRE_LOSS = 1.13:
+  bus -1 (258,200), F150s +4 / +1, trucks -1..+2, dealer / KW trucks +0..+5. Tried tyres x
+  (d + 2 x worn-in) = .1227 - fits the bus exactly but KW 03/07/11/12 go 910 low again, so no.
+- Stars: 5 on all (as the app says).
+
+## Repair and Replace prices (service screen, user, 2026-12-08: bus BA-737-FZ save 12, F150s 023 CJR / 493 UJV save 16)
+- Repair (per row) = sum over that group's parts of floor(part price x its repairable damage), price
+  without hookups. Groups: engine, gearbox, chassis, cabin, and wheels = the TYRES only (no hubs /
+  nuts / discs), each tyre with its own axle's wheels_wear. All 15 rows exact, e.g. bus tyres
+  floor(1430 x .1081) x 2 + floor(3640 x .1081) = 154 + 154 + 393 = 701. Worn-in wear isn't repaired.
+- Replace (per row) = the group's full part price (bus 13,440 / 16,000 / 128,000 / 168,000 / tyres
+  6,500; F150 12,200 / 6,800 / 10,800 / 8,600 / tyres 1,200). Bus "Total to pay" = the plain sum
+  (repair all 196,974, replace all 331,940).
+- Cars (ATS, "?" next to Total to pay) pay less than the rows add up to: F150 repair rows 17,916 ->
+  pays 1,791; replace 39,600 -> 3,959; 493 UJV repair rows 7,345 -> pays 1,000. Looks like 10% with a
+  1,000 minimum (guess; the "?" tooltip should say). Bus (ETS2) has no "?" and pays in full.
+- What each does (the bar shows "now -> after"): Repair clears the repairable damage only, the
+  worn-in wear stays (F150 40% -> 2%, 493 UJV 17% -> 1%, bus 40% -> 2%); Replace clears both
+  (-> 0%) for the full part price. So Replace (or Total Restore) is the only way to get rid of
+  worn-in wear, which is what costs condition stars and 2x sale value.
+- The service bar = ceil(mean over the 5 groups of (repairable + worn-in)) in %, wheels = worst axle.
+  All 6 values exact: bus 39.90 -> 40, after repair 1.82 -> 2; 023 CJR 39.73 -> 40, 1.80 -> 2;
+  493 UJV 16.28 -> 17, 0.73 -> 1. (The in-cab gauge is a different thing: worst single part.)
+- BUILT (2026-12-08): fleet.service_prices(save, unit) -> ServicePrices(repair{group},
+  replace{group}, damage %, after_repair %), SERVICE_GROUPS; tyres matched to wheels_wear by index
+  (worst axle if the counts differ); the bar rounds off float32 noise first (0.05 reads
+  0.0500000007). gui.service_rows -> "Repair all" / "Replace all" on the truck card (Trucks tab) and
+  motor_card (cars / buses), plus the unconfirmed ATS-car 10% / $1,000 line. Not on used offers
+  (nothing to repair; only worn-in wear) or trailers (not checked). test_sell checks it.
+

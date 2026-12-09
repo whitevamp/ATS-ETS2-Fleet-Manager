@@ -22,6 +22,20 @@ def money(game, n):
     return f"{'-' if n < 0 else ''}{'$' if game == 'ATS' else '€'}{abs(n):,}"
 
 
+def service_rows(s, unit):
+    """Hover-card lines: the game's service screen (Repair all / Replace all and the damage bar)."""
+    sp = fleet.service_prices(s, unit)
+    rows = []
+    if sp.repair_all:
+        rows.append(("Repair all", f"{money(s.game, sp.repair_all)}  (damage {sp.damage}% -> {sp.after_repair}%,"
+                                   " worn-in wear stays)"))
+    rows.append(("Replace all", money(s.game, sp.replace_all)
+                  + (f"  (damage {sp.damage}% -> 0%)" if sp.damage else "")))
+    if unit in s.player.get_array("cars"):
+        rows.append(("", "cars: the game charges about 10% of these, at least $1,000 (not confirmed)"))
+    return rows
+
+
 def _dpi_aware():
     """Sharp text on scaled displays (otherwise Windows blows the window up as a bitmap)."""
     try:
@@ -644,7 +658,7 @@ class MainFrame(ttk.Frame):
             return None
         rows = [("Plate", t.plate or "-"), ("Parked in", t.garage or "-")]
         if kind == "truck":
-            rows += fleet.truck_details(s, unit, None)
+            rows += fleet.truck_details(s, unit, None) + service_rows(s, unit)
             name = fleet.truck_name(s, unit)
         else:
             rows += fleet.trailer_details(s, unit)
@@ -659,7 +673,7 @@ class MainFrame(ttk.Frame):
                 + [r for r in rows if r[0] not in ("Plate", "Parked in")]
             w = max(len(k) for k, _ in rows) + 2
         return "\n".join([f"{head}   -   {money(s.game, t.price)}", ""]
-                         + [f"{k + ':':<{w}}{v}" for k, v in rows])
+                         + [f"{(k + ':') if k else '':<{w}}{v}" for k, v in rows])
 
     def sort_templates(self, tv, kind, col):
         """Click a heading to sort by it (A-Z / lowest first); click again to reverse.
@@ -2013,11 +2027,11 @@ class MainFrame(ttk.Frame):
         status = fleet.motor_status(s, unit) if s is self.save else ""
         if status:
             rows.append(("Where", status))
-        rows += fleet.truck_details(s, unit, None)
+        rows += fleet.truck_details(s, unit, None) + service_rows(s, unit)
         rows.append(("Sells for", money(s.game, fleet.sale_values(s, [unit])[unit])))
         w = max(len(k) for k, _ in rows) + 2
         return "\n".join([f"{fleet.truck_name(s, unit)}   -   {money(s.game, s.price(unit))}", ""]
-                         + [f"{k + ':':<{w}}{v}" for k, v in rows])
+                         + [f"{(k + ':') if k else '':<{w}}{v}" for k, v in rows])
 
     def fill_swap_motors(self):
         """The Swap parts tab's car / bus list (this save's)."""

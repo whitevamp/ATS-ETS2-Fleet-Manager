@@ -261,11 +261,11 @@ def test_sell(work):
         ("slot_hookup", "5"), *[(f"slot_hookup[{i}]", '"light2.addon_hookup"') for i in range(5)]])) == 400,
           "5 cab-flare lights (light2) = 400, as the game charged")
     accs = s.doc[hooked].get_array("accessories")
-    want = math.floor(sum(1000 + 1.1 * fleet._part_price(s, a, hookups=False) for a in accs) + 1e-6)
+    want = sum(math.floor(1000 + 1.1 * fleet._part_price(s, a, hookups=False) + 1e-6) for a in accs)
     check(fleet.restore_price(s, hooked) == want
           and fleet.restore_price(s, hooked) < math.floor(sum(1000 + 1.1 * fleet._part_price(s, a)
                                                                 for a in accs)),
-          "Total Restore leaves hookups out, rounds down (13 trucks checked in game)")
+          "Total Restore leaves hookups out, each part rounded down (13 trucks + a car checked)")
     # truck damage (5 damaged ATS trucks, 2026-12-08): per part, capped at 90%; wheels: damage only
     u = s.doc[hooked]
     kept = list(u.fields)
@@ -276,6 +276,23 @@ def test_sell(work):
         u.set(f, "0"); u.set(f + "_unfixable", "0")
     n_w = len(u.get_array("wheels_wear")) or 1
     u.set_array("wheels_wear", ["0"] * n_w); u.set_array("wheels_wear_unfixable", ["0"] * n_w)
+    # service screen: Repair = floor(price x damage) per part (tyres only for wheels), Replace = price
+    sp = fleet.service_prices(s, hooked)
+    check(sp.repair_all == 0 and sp.damage == 0 and sp.replace_all > 0, "service: nothing to repair when clean")
+    eng = next(a for a in accs if "/engine/" in s.doc[a].get("data_path", ""))
+    tyres = [a for a in accs if "_tire/" in s.doc[a].get("data_path", "")]
+    u.set("engine_wear", hexf(0.25)); u.set("engine_wear_unfixable", hexf(0.05))
+    u.set_array("wheels_wear", [hexf(0.1)] * n_w)
+    sp = fleet.service_prices(s, hooked)
+    check(sp.repair["engine"] == math.floor(fleet._part_price(s, eng, hookups=False) * 0.25 + 1e-6)
+          and sp.replace["engine"] == fleet._part_price(s, eng, hookups=False),
+          "service: engine repair = floor(price x damage), replace = price")
+    check(sp.replace["wheels"] == sum(fleet._part_price(s, a, hookups=False) for a in tyres),
+          "service: the wheels row is the tyres only")
+    check(sp.damage == math.ceil((0.30 + 0.1) / 5 * 100 - 1e-9) and sp.after_repair == 1,
+          f"service: damage bar = mean of the 5 groups, rounded up; repair leaves the worn-in wear ({sp.damage}, {sp.after_repair})")
+    u.set("engine_wear", "0"); u.set("engine_wear_unfixable", "0")
+    u.set_array("wheels_wear", ["0"] * n_w)
     clean = fleet.sell_value(s, hooked)
     u.set_array("wheels_wear_unfixable", [hexf(0.1)] * n_w)
     check(fleet.sell_value(s, hooked) == clean, "worn-in wheel wear doesn't lower a truck's sale value")
