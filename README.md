@@ -387,7 +387,11 @@ Change parts on many vehicles at once.
     outline map. **Normal** (up to about 3,000 px) or **Large** (twice as close, up to about
     6,000 px, where crowded areas overlap less). An optional title, at first
     "<profile>'s fleet - <game>" with the garage, truck and trailer counts under it, can be
-    changed or turned off. It also has the legend and the map credit (the street map's
+    changed or turned off. **Vehicle counts per garage**: none (names only), next to each name
+    ("Kiel 5 trucks, 15 trailers"; best for smaller fleets), or a list beside the map, most
+    vehicles first, in as many columns as it takes (the picture gets wider; best for big
+    fleets). Cars and buses aren't kept in garages, so they're counted in the title instead.
+    It also has the legend and the map credit (the street map's
     OpenStreetMap licence asks for that). It goes to your browser's downloads folder.
   - **Street map** shows roads and towns under the dots. Once you've downloaded a game's
     street map (below), it works **without internet**; the switch at its top right can still

@@ -436,7 +436,7 @@ def test_fleet_overview(work):
     check(len(set(spots)) == len(spots), "fleet map: no two towns share a position (non-Latin names placed)")
     page = fleetmap.write_map(s, rows, Path(work) / "map.html").read_text(encoding="utf-8")
     check("%%" not in page and '"garages"' in page and "</script>" in page, "fleet map: the page is complete")
-    check('id="isave"' in page and '"profile":' in page and "OpenStreetMap contributors" in page,
+    check('id="isave"' in page and '"profile":' in page and 'name="icount"' in page and '"motors":' in page and "OpenStreetMap contributors" in page,
           "fleet map: Save as image is there, with the profile for its title and the map credit")
     # the server hands out only the map pages, the bundled map code and the street maps
     ok = fleetmap._served_file(work, "/map.html") is None and fleetmap._served_file(work, "/../settings.json") is None

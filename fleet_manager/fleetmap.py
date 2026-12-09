@@ -87,6 +87,7 @@ def build_html(save, rows=None):
     prof = storage.profile_name_of(save.slot_dir) or ""
     data.update(land=m["land"], lines=m["lines"], source=m.get("source", ""),
                 money="$" if g == "ATS" else "€", miles=(g == "ATS"), profile=prof,
+                motors={k: sum(1 for _, kk in fleet.owned_motors(save) if kk == k) for k in ("car", "bus")},
                 title=f"{'American Truck Simulator' if g == 'ATS' else 'Euro Truck Simulator 2'}"
                       f"{' - ' + prof if prof else ''}",
                 made=datetime.now().strftime("%Y-%m-%d %H:%M"), offline=street_map_info(g))
@@ -335,6 +336,11 @@ _PAGE = r"""<!DOCTYPE html>
     <div class="opt">Size:<br>
       <label><input type="radio" name="isize" value="normal" checked> Normal <span class="muted" id="szn"></span></label><br>
       <label><input type="radio" name="isize" value="large"> Large <span class="muted" id="szl"></span></label></div>
+    <div class="opt">Vehicle counts per garage:<br>
+      <label><input type="radio" name="icount" value="none"> None (names only)</label><br>
+      <label><input type="radio" name="icount" value="names"> Next to each name</label><br>
+      <label><input type="radio" name="icount" value="list"> A list beside the map</label></div>
+    <div class="muted">Cars and buses aren't kept in garages, so they're counted in the title.</div>
     <div class="opt"><label><input type="checkbox" id="ititle" checked> Title:</label><br>
       <input type="text" id="ititletext" maxlength="80"></div>
     <div class="muted">The title shows your profile name; change it or untick it if you'd rather not.</div>
@@ -650,6 +656,33 @@ function outlinePlan(large) {
 const imgMap = () => document.querySelector("input[name=imap]:checked").value;
 const imgLarge = () => document.querySelector("input[name=isize]:checked").value === "large";
 const plan = (map, large) => map === "street" ? streetPlan(large) : outlinePlan(large);
+const imgCount = () => (document.querySelector("input[name=icount]:checked") || {}).value || "none";
+const FONT = "Segoe UI, system-ui, sans-serif";
+const many = (n, w, ws = w + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? w : ws}`;
+function countsText(g) {          // "5 trucks, 10 trailers" (the parts that aren't 0)
+  const p = [];
+  if (g.trucks.length) p.push(many(g.trucks.length, "truck"));
+  if (g.trailers.length) p.push(many(g.trailers.length, "trailer"));
+  return p.join(", ") || "empty";
+}
+const byCount = (a, b) => count(b) - count(a) || a.label.localeCompare(b.label);
+
+// the garage list beside the map: as many columns as it takes to fit the picture's height
+const LIST = {pad: 24, head: 64, foot: 40, row: 21, gap: 28};
+function listLayout(ctx, H) {
+  const gs = D.garages.slice().sort(byCount);
+  ctx.font = `600 13px ${FONT}`;
+  const nameW = Math.max(...gs.map(g => ctx.measureText(g.label + (g.hq ? " (HQ)" : "") + (g.lat === null ? " *" : "")).width));
+  ctx.font = `13px ${FONT}`;
+  const cntW = Math.max(...gs.map(g => ctx.measureText(countsText(g)).width));
+  const colW = 16 + nameW + 14 + cntW;
+  const rows = Math.max(1, Math.floor((H - LIST.head - LIST.foot - LIST.pad) / LIST.row));
+  const cols = Math.ceil(gs.length / rows);
+  const footW = ctx.measureText(listFoot()).width;      // (ctx.font is still the 13px one)
+  return {gs, nameW, colW, rows, cols,
+          w: Math.round(LIST.pad * 2 + Math.max(cols * colW + (cols - 1) * LIST.gap, footW))};
+}
+const measureCtx = document.createElement("canvas").getContext("2d");
 
 function imgDialog() {
   const dlg = $("#imgdlg");
@@ -657,6 +690,8 @@ function imgDialog() {
   if (dlg.hidden) return;
   if (!$("#ititletext").value)
     $("#ititletext").value = (D.profile ? D.profile + "'s fleet" : "My fleet") + " - " + GAME;
+  if (!document.querySelector("input[name=icount]:checked"))   // small fleets: by the names; big: a list
+    document.querySelector(`input[name=icount][value=${placed.length <= 30 ? "names" : "list"}]`).checked = true;
   const street = $("#street").classList.contains("on") && canStreet();
   document.querySelector(`input[name=imap][value=${street ? "street" : "outline"}]`).checked = true;
   const sr = document.querySelector("input[name=imap][value=street]");
@@ -670,8 +705,8 @@ function imgDialog() {
 function imgSizes() {
   const m = imgMap();
   for (const [id, large] of [["#szn", false], ["#szl", true]]) {
-    const p = plan(m, large);
-    $(id).textContent = `(${p.W.toLocaleString("en-US")} x ${p.H.toLocaleString("en-US")} px)`;
+    const p = plan(m, large), W = p.W + (imgCount() === "list" ? listLayout(measureCtx, p.H).w : 0);
+    $(id).textContent = `(${W.toLocaleString("en-US")} x ${p.H.toLocaleString("en-US")} px)`;
   }
   $("#istatus").textContent = "";
 }
@@ -686,8 +721,9 @@ async function saveImage() {
   imgBusy = true; $("#isave").disabled = true;
   const st = $("#istatus"), map = imgMap(), p = plan(map, imgLarge());
   try {
-    const cv = document.createElement("canvas");
-    cv.width = p.W; cv.height = p.H;
+    const cv = document.createElement("canvas"), mode = imgCount();
+    const lay = mode === "list" ? listLayout(measureCtx, p.H) : null;
+    cv.width = p.W + (lay ? lay.w : 0); cv.height = p.H;
     const ctx = cv.getContext("2d");
     let at, credit, note = "";
     if (map === "street") {
@@ -701,7 +737,8 @@ async function saveImage() {
       credit = "Outline: Natural Earth · Towns: GeoNames";
     }
     st.textContent = "Adding the garages...";
-    overlay(ctx, p.W, p.H, at, credit);
+    overlay(ctx, p.W, p.H, at, credit, mode === "names");
+    if (lay) drawList(ctx, p.W, p.H, lay);
     st.textContent = "Saving the picture...";
     const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
     if (!blob) throw new Error("the browser couldn't make a picture this big - try Normal");
@@ -788,9 +825,9 @@ function outlineImage(ctx, p) {
   }
 }
 
-function overlay(ctx, W, H, at, credit) {
+function overlay(ctx, W, H, at, credit, withCounts) {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
-  const font = "Segoe UI, system-ui, sans-serif";
+  const font = FONT;
   const list = placed.slice().sort((a, b) => count(b) - count(a));
   const rad = g => 4 + Math.sqrt(count(g)) * 2.2;
   const boxes = [];
@@ -806,12 +843,22 @@ function overlay(ctx, W, H, at, credit) {
   const hit = b => b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2 ||
     boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   for (const g of list) {
-    const [x, y] = at(g), r = rad(g), w = ctx.measureText(g.label).width, h = 16;
+    // the name in bold, and with "counts next to names" the vehicles after it in plain text
+    ctx.font = `600 13px ${font}`;
+    const w1 = ctx.measureText(g.label).width, extra = withCounts ? "  " + countsText(g) : "";
+    ctx.font = `13px ${font}`;
+    const w2 = extra ? ctx.measureText(extra).width : 0;
+    const [x, y] = at(g), r = rad(g), w = w1 + w2, h = 16;
     const tries = [[x + r + 4, y], [x - r - 4 - w, y], [x - w / 2, y - r - 3 - h / 2], [x - w / 2, y + r + 3 + h / 2]];
     const pick = tries.find(([tx, ty]) => !hit([tx, ty - h / 2, tx + w, ty + h / 2])) || tries[0];
     boxes.push([pick[0], pick[1] - h / 2, pick[0] + w, pick[1] + h / 2]);
-    ctx.lineWidth = 3.5; ctx.strokeStyle = v("--land"); ctx.strokeText(g.label, pick[0], pick[1]);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = v("--land");
+    ctx.font = `600 13px ${font}`; ctx.strokeText(g.label, pick[0], pick[1]);
     ctx.fillStyle = v("--ink"); ctx.fillText(g.label, pick[0], pick[1]);
+    if (extra) {
+      ctx.font = `13px ${font}`; ctx.strokeText(extra, pick[0] + w1, pick[1]);
+      ctx.fillStyle = v("--muted"); ctx.fillText(extra, pick[0] + w1, pick[1]);
+    }
   }
   const panel = (x, y, w, h) => {
     ctx.beginPath();
@@ -823,7 +870,7 @@ function overlay(ctx, W, H, at, credit) {
   if ($("#ititle").checked && $("#ititletext").value.trim()) {
     const t = $("#ititletext").value.trim();
     const sub = `${D.garages.length} garage${D.garages.length === 1 ? "" : "s"} · ${nT} truck${nT === 1 ? "" : "s"}` +
-                ` · ${nR} trailer${nR === 1 ? "" : "s"}`;
+                ` · ${nR} trailer${nR === 1 ? "" : "s"}` + motorsText();
     ctx.font = `700 26px ${font}`; const w1 = ctx.measureText(t).width;
     ctx.font = `15px ${font}`; const w2 = ctx.measureText(sub).width;
     panel(20, 20, Math.max(w1, w2) + 32, 78);
@@ -849,6 +896,41 @@ function overlay(ctx, W, H, at, credit) {
   const cw = ctx.measureText(credit).width;
   panel(W - cw - 40, H - 46, cw + 20, 26);
   ctx.fillStyle = v("--muted"); ctx.fillText(credit, W - cw - 30, H - 32);
+}
+
+function motorsText() {   // " · 2 buses" - cars and buses aren't in any garage
+  const m = D.motors || {};
+  return (m.car ? " · " + many(m.car, "car") : "") + (m.bus ? " · " + many(m.bus, "bus", "buses") : "");
+}
+
+function drawList(ctx, x0, H, lay) {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  ctx.fillStyle = v("--panel"); ctx.fillRect(x0, 0, lay.w, H);
+  ctx.fillStyle = v("--line"); ctx.fillRect(x0, 0, 1, H);
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.fillStyle = v("--ink"); ctx.font = `700 20px ${FONT}`;
+  ctx.fillText(`Garages (${lay.gs.length})`, x0 + LIST.pad, 44);
+  ctx.textBaseline = "middle";
+  lay.gs.forEach((g, i) => {
+    const c = Math.floor(i / lay.rows), x = x0 + LIST.pad + c * (lay.colW + LIST.gap);
+    const y = LIST.head + (i % lay.rows) * LIST.row + LIST.row / 2;
+    ctx.beginPath(); ctx.arc(x + 5, y, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = v(g.hq ? "--hq" : "--dot"); ctx.fill();
+    if (needs(g)) { ctx.lineWidth = 2; ctx.strokeStyle = v("--warn"); ctx.stroke(); }
+    ctx.fillStyle = v("--ink"); ctx.font = `600 13px ${FONT}`;
+    ctx.fillText(g.label + (g.hq ? " (HQ)" : "") + (g.lat === null ? " *" : ""), x + 16, y);
+    ctx.fillStyle = v("--muted"); ctx.font = `13px ${FONT}`; ctx.textAlign = "right";
+    ctx.fillText(countsText(g), x + lay.colW, y);
+    ctx.textAlign = "left";
+  });
+  ctx.fillStyle = v("--muted"); ctx.font = `13px ${FONT}`;
+  ctx.fillText(listFoot(), x0 + LIST.pad, H - LIST.foot / 2 - 4);
+}
+function listFoot() {
+  const away = D.elsewhere.length;
+  return `In garages: ${many(nT, "truck")} · ${many(nR, "trailer")}` +
+    (away ? ` · ${many(away, "vehicle")} elsewhere` : "") + motorsText() +
+    (D.garages.some(g => g.lat === null) ? "   * not on the map" : "");
 }
 
 window.show = show;

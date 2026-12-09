@@ -1445,4 +1445,14 @@ RULE (fits all 32 trucks of tests 1+2):
   stacked any more; ATS unchanged. Check after a rebuild: no two towns at the same position.
   The ETS2 street-names file downloaded before this has boxes at the wrong places for those
   towns: download it again.
+- ETS2 street names re-downloaded 2026-12-09 after the town fix (all profiles, standard): 947 MB,
+  883 s. Checked z16: Plovdiv, Saint Petersburg, Thessaloniki named. Streets with no English
+  name in OSM show in the local script (Greek / Cyrillic) - that's the map data, lang "en"
+  falls back to the local name.
+- Save as image: vehicle counts (2026-12-09). Radio icount: none / names (counts in muted text
+  after the bold name, same placement search) / list (drawList: a panel right of the map,
+  canvas W + listLayout().w; rows of 21 px, columns as needed, sorted by vehicles; footer with
+  totals, vehicles elsewhere, cars/buses). Default: names if <= 30 placed garages, else list.
+  D.motors {car, bus} from fleet.owned_motors (cars/buses have no garage) -> title subtitle and
+  list footer. Checked whitevamp47: list 3290x2903 (2 columns), names Large 5002x5616.
 
