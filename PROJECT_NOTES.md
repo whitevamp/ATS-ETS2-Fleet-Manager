@@ -1210,3 +1210,48 @@ RULE (fits all 32 trucks of tests 1+2):
   motor_card (cars / buses), plus the unconfirmed ATS-car 10% / $1,000 line. Not on used offers
   (nothing to repair; only worn-in wear) or trailers (not checked). test_sell checks it.
 
+## Truck + trailer service screen (user, ATS testing001 autosave 2026-12-08 16:23, VNL 300 504577 + flatbed 704187)
+- Truck: all 10 rows (repair 5,765 / 842 / 5,259 / 3,457 / 177; replace 45,570 / 11,100 / 20,200 /
+  16,600 / 4,550) and the bar 15% -> 1% = fleet.service_prices exactly.
+- Trailer: same rules, groups body / chassis / wheels (tyres only, per axle): repair 913 / 7,042 /
+  204, replace 3,000 / 18,500 / 3,600 - exact. Its bar 26% -> 1% does NOT fit the vehicle rule
+  (ceil(mean of 3 groups) = 26.01 -> 27, after 1.27 -> 2; plain round fits the trailer but not the
+  red F150's 16.28 -> 17). Left out of trailer cards. Mean of the floored row %s fails the black F150.
+- "Total to pay" in ATS = ~10% for trucks and trailers too: repair rows 23,659 -> 2,365, replace
+  123,120 -> 12,311 (and the F150s; 7,345 -> 1,000 = a minimum?). ETS2 bus paid in full. Why is still
+  open: the "?" next to Total to pay (hover it) should say. Cards show a note on ATS units.
+- In-cab HUD: truck 27%, trailer 39% = worst single part (chassis 26 + 1, 38 + 1) - as found before.
+- BUILT: service_prices handles trailers (TRAILER_SERVICE_GROUPS, whole coupled chain, damage None);
+  the trailer card (Trucks tab trailer list) shows Repair all / Replace all.
+
+## Coinsurance (the "?" next to Total to pay, user, 2026-12-08)
+- Tooltip: "Vehicle damage: $39,600 / Coinsurance: $1,000 / 10%". Save: bank block
+  coinsurance_fixed: 1000, coinsurance_ratio: &3dcccccd (0.1), accident_severity: &4060eceb (3.51;
+  ETS2 profile 0.73 - meaning unknown, maybe raises the terms after crashes). Same 1000 / 0.1 in the
+  ETS2 profile, but ETS2 charges in full: the bus (no "?") and a truck + trailer (its "?" says only
+  "Vehicle damage: 30,267 / Trailer damage: 3,714", pays 33,981). -> "You pay" is ATS only.
+- To pay = min(bill, max(fixed, ceil(bill x ratio) - 1)) with the ratio rounded to 6 places: 5 bills
+  exact (39,600 -> 3,959; 17,916 -> 1,791; 7,345 -> 1,000; 23,659 -> 2,365; 123,120 -> 12,311). The
+  "- 1" = the game sums the rows x 0.1 in float32 and floors, landing 1 under on exact multiples.
+- Truck + trailer serviced together are ONE bill (23,659 -> 2,365); the app's cards price each unit
+  on its own, so the 1,000 minimum can apply twice there.
+- BUILT: fleet.coinsurance / service_to_pay; the card's "You pay" line (ATS only). test_sell.
+
+## ETS2 truck + trailer service (user, profile 4D61654C696E67 autosave 2026-12-08 16:47)
+- Volvo FH6 Aero Globetrotter XL 8x4 AH-133-EV + FLB Wooden Floor Flatbed BL-499-FQ: all 16 repair /
+  replace rows exact (truck repair 2,504 / 1,117 / 16,603 / 9,745 / 298, replace 25,560 / 19,000 /
+  84,720 / 62,160 / 10,140 = 4 axles' tyres; trailer 313 / 3,331 / 70 and 2,000 / 17,000 / 2,400),
+  truck bar 12% -> 1% exact (trailer bar 14% -> 1% shown). No coinsurance (see above).
+- Total Restore: trailer 49,770 = app exactly. Truck 387,167 but app 393,591 = 6,424 HIGH (first
+  ETS2 truck checked; the ETS2 bus and 13 ATS trucks are exact). 6,424 = 1.1 x 5,840 exactly, so every
+  part's 1,000 counts and 5,840 of part price is missing - many subsets of parts add up to that, so
+  the price total alone doesn't show which. No odd fields on the accessories (all have refund =
+  table price).
+- SOLVED (user, same session): the game's sale price 260,523 = app exactly, so prices are right. The
+  paint job fh6_xxl_0 (refund 10,000) is from a MOD no longer installed (not in the game's defs; the
+  configurator says "Missing MOD detected... eligible for a refund", Refunds -10,000, stock paint
+  color1 "Black Knight" 4,160, stock: true). Total Restore prices the missing part as the model's
+  stock paint: 10,000 - 4,160 = 5,840 = the gap. Selling still pays the save's refund.
+  App not changed (edge case: only trucks still carrying a removed mod's part). Second ETS2 truck
+  STAR 09 Mercedes New Actros StreamSpace (engine 45% worn-in): restore 234,970 = app exactly.
+

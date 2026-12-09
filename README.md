@@ -219,11 +219,13 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   Those are shown in **green**.
 - A **Condition** column shows the game's condition stars (★★★★☆). The hover cards for
   your own trucks and trailers show them too.
-- The hover cards of your own trucks, cars and buses also show the game's service prices:
+- The hover cards of your own trucks, trailers, cars and buses also show the game's service prices:
   **Repair all** (each part's price × its damage; it fixes the damage but leaves the worn-in
   wear, so the damage bar ends at a few %) and **Replace all** (the parts' full price; back
-  to 0%). The wheels are the tyres only. Checked in game on a bus and two cars, every row
-  exact. Cars in ATS cost less at the garage (about 10%, at least $1,000 - not confirmed yet).
+  to 0%; trailer cards leave the % out). The wheels are the tyres only. Checked in game on a
+  bus, two cars, a truck and a trailer, every row exact. A **You pay** line shows what the
+  game's insurance leaves you to pay: its coinsurance (read from the save, normally 10%, at
+  least $1,000). Exact on 5 bills in ATS. ETS2 has no coinsurance: you pay the full bill there.
 - A **Total Restore** column shows what the game's service charges to make the truck like
   new: $1,000 plus 1.1 × the price of every part (each rounded down), paint included but
   lights, toys and horns left out. Checked in game on 13 trucks, a car and a bus, all exact.

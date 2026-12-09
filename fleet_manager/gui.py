@@ -25,14 +25,21 @@ def money(game, n):
 def service_rows(s, unit):
     """Hover-card lines: the game's service screen (Repair all / Replace all and the damage bar)."""
     sp = fleet.service_prices(s, unit)
+    bar = sp.damage is not None
     rows = []
     if sp.repair_all:
-        rows.append(("Repair all", f"{money(s.game, sp.repair_all)}  (damage {sp.damage}% -> {sp.after_repair}%,"
-                                   " worn-in wear stays)"))
+        rows.append(("Repair all", money(s.game, sp.repair_all) + "  ("
+                     + (f"damage {sp.damage}% -> {sp.after_repair}%, " if bar else "")
+                     + "worn-in wear stays)"))
     rows.append(("Replace all", money(s.game, sp.replace_all)
-                  + (f"  (damage {sp.damage}% -> 0%)" if sp.damage else "")))
-    if unit in s.player.get_array("cars"):
-        rows.append(("", "cars: the game charges about 10% of these, at least $1,000 (not confirmed)"))
+                 + (f"  (damage {sp.damage}% -> 0%)" if bar and sp.damage else "")))
+    fixed, ratio = fleet.coinsurance(s)
+    # ETS2 charges the full bill (no coinsurance on its service screen, though the save has the fields)
+    if ratio and s.game == "ATS":
+        pay = lambda n: money(s.game, fleet.service_to_pay(s, n))
+        rows.append(("You pay", (f"repair {pay(sp.repair_all)}, " if sp.repair_all else "")
+                     + f"replace {pay(sp.replace_all)}  (coinsurance {money(s.game, fixed)} / "
+                     + f"{round(ratio * 100)}%)"))
     return rows
 
 
@@ -661,7 +668,7 @@ class MainFrame(ttk.Frame):
             rows += fleet.truck_details(s, unit, None) + service_rows(s, unit)
             name = fleet.truck_name(s, unit)
         else:
-            rows += fleet.trailer_details(s, unit)
+            rows += fleet.trailer_details(s, unit) + service_rows(s, unit)
             name = fleet.trailer_name(s, unit)
         w = max(len(k) for k, _ in rows) + 2
         head = name + (f"   ({t.role})" if t.role else "")

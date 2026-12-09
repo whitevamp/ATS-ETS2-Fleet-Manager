@@ -721,12 +721,37 @@ SERVICE_GROUPS = (("engine", "engine_wear"), ("gearbox", "transmission_wear"),
                   ("chassis", "chassis_wear"), ("cabin", "cabin_wear"), ("wheels", "wheels_wear"))
 
 
+def coinsurance(save):
+    """The service's insurance terms from the save's bank block: (fixed, ratio), e.g. (1000, 0.1)."""
+    try:
+        return int(save.bank.get("coinsurance_fixed") or 0), _hexf(save.bank.get("coinsurance_ratio") or "0")
+    except (TypeError, ValueError):
+        return 0, 0.0
+
+
+def service_to_pay(save, bill):
+    """What the game charges for a service bill of `bill` with coinsurance: ratio x bill (the game
+    lands 1 under on an exact multiple: 39,600 -> 3,959, 123,120 -> 12,311; 17,916 -> 1,791), at
+    least the fixed part, never more than the bill. 5 ATS bills exact (2026-12-08). ATS only: ETS2
+    charged a bus and a truck + trailer in full (its "?" lists the damage, no coinsurance) although
+    the ETS2 save has the same coinsurance fields."""
+    fixed, ratio = coinsurance(save)
+    if bill <= 0 or ratio <= 0:
+        return bill
+    ratio = round(ratio, 6)    # stored as float32: 0.1000000015
+    return min(bill, max(fixed, math.ceil(round(bill * ratio, 6)) - 1))
+
+
+TRAILER_SERVICE_GROUPS = (("body", "trailer_body_wear"), ("chassis", "chassis_wear"),
+                          ("wheels", "wheels_wear"))
+
+
 @dataclass
 class ServicePrices:
     repair: dict            # group -> repair price
     replace: dict           # group -> replace price
-    damage: int             # the service screen's damage bar now, %
-    after_repair: int       # ... after Repair all (the worn-in wear left)
+    damage: int | None      # the service screen's damage bar now, % (None for trailers)
+    after_repair: int | None  # ... after Repair all (the worn-in wear left)
 
     @property
     def repair_all(self):
@@ -738,35 +763,42 @@ class ServicePrices:
 
 
 def service_prices(save, unit):
-    """What the game's service screen shows for a truck / car / bus: Repair and Replace per group,
-    and the damage bar = ceil(mean over the 5 groups of repairable + worn-in wear) (wheels: worst
-    axle), now and after Repair all. Not for trailers (not checked)."""
-    u = save.doc[unit]
-    folders = WEAR_PARTS["vehicle"]
-    repair = {g: 0 for g, _ in SERVICE_GROUPS}
+    """What the game's service screen shows for a truck / car / bus / trailer: Repair and Replace
+    per group (a trailer: body, chassis, wheels, over all its coupled units), and for vehicles the
+    damage bar = ceil(mean over the 5 groups of repairable + worn-in wear) (wheels: worst axle), now
+    and after Repair all. A trailer's bar didn't fit that (game 26% -> 1%, rule 27% -> 2%): left out."""
+    is_trailer = save.doc[unit].type == "trailer"
+    groups = TRAILER_SERVICE_GROUPS if is_trailer else SERVICE_GROUPS
+    folders = WEAR_PARTS["trailer" if is_trailer else "vehicle"]
+    repair = {g: 0 for g, _ in groups}
     replace = dict(repair)
-    tyres = []
-    for a in u.get_array("accessories"):
-        if a not in save.doc:
-            continue
-        path = save.doc[a].get("data_path", "")
-        price = _part_price(save, a, hookups=False)
-        field_ = next((f for f, folder in folders.items() if folder in path), None)
-        if field_:
-            g = next(g for g, f in SERVICE_GROUPS if f == field_)
-            repair[g] += math.floor(price * _wear_of(u, field_) + 1e-6)
-            replace[g] += price
-        elif "_tire/" in path:
-            tyres.append(price)
-    axles = [_hexf(x) for x in u.get_array("wheels_wear")]
-    for i, price in enumerate(tyres):
-        d = axles[i] if len(axles) == len(tyres) else _wear_of(u, "wheels_wear")
-        repair["wheels"] += math.floor(price * d + 1e-6)
-        replace["wheels"] += price
-    both = sum(_wear_of(u, f) + _wear_of(u, f + "_unfixable") for _, f in SERVICE_GROUPS)
-    worn = sum(_wear_of(u, f + "_unfixable") for _, f in SERVICE_GROUPS)
+    for part in _trailer_chain(save, unit) if is_trailer else [unit]:
+        u = save.doc[part]
+        tyres = []
+        for a in u.get_array("accessories"):
+            if a not in save.doc:
+                continue
+            path = save.doc[a].get("data_path", "")
+            price = _part_price(save, a, hookups=False)
+            field_ = next((f for f, folder in folders.items() if folder in path), None)
+            if field_:
+                g = next(g for g, f in groups if f == field_)
+                repair[g] += math.floor(price * _wear_of(u, field_) + 1e-6)
+                replace[g] += price
+            elif "_tire/" in path:
+                tyres.append(price)
+        axles = [_hexf(x) for x in u.get_array("wheels_wear")]
+        for i, price in enumerate(tyres):
+            d = axles[i] if len(axles) == len(tyres) else _wear_of(u, "wheels_wear")
+            repair["wheels"] += math.floor(price * d + 1e-6)
+            replace["wheels"] += price
+    if is_trailer:
+        return ServicePrices(repair, replace, None, None)
+    u = save.doc[unit]
+    both = sum(_wear_of(u, f) + _wear_of(u, f + "_unfixable") for _, f in groups)
+    worn = sum(_wear_of(u, f + "_unfixable") for _, f in groups)
     # wear is stored as float32 (0.05 reads 0.0500000007): round off that noise before rounding up
-    pct = lambda x: math.ceil(round(x / len(SERVICE_GROUPS) * 100, 4))
+    pct = lambda x: math.ceil(round(x / len(groups) * 100, 4))
     return ServicePrices(repair, replace, pct(both), pct(worn))
 
 

@@ -293,6 +293,21 @@ def test_sell(work):
           f"service: damage bar = mean of the 5 groups, rounded up; repair leaves the worn-in wear ({sp.damage}, {sp.after_repair})")
     u.set("engine_wear", "0"); u.set("engine_wear_unfixable", "0")
     u.set_array("wheels_wear", ["0"] * n_w)
+    tr = next(x for x in s.player.get_array("trailers") if x in s.doc and s.doc[x].type == "trailer")
+    tparts = [x for unit in fleet._trailer_chain(s, tr) for x in s.doc[unit].get_array("accessories")
+              if any(k in s.doc[x].get("data_path", "") for k in ("/body/", "/chassis/", "_tire/"))]
+    sp = fleet.service_prices(s, tr)
+    check(sp.damage is None and set(sp.replace) == {"body", "chassis", "wheels"}
+          and sp.replace_all == sum(fleet._part_price(s, x, hookups=False) for x in tparts),
+          "service: a trailer's rows are body, chassis and tyres (no damage bar)")
+    old = (s.bank.get("coinsurance_fixed"), s.bank.get("coinsurance_ratio"))
+    s.bank.set("coinsurance_fixed", "1000"); s.bank.set("coinsurance_ratio", "&3dcccccd")
+    check([fleet.service_to_pay(s, b) for b in (39600, 17916, 7345, 23659, 123120, 500)]
+          == [3959, 1791, 1000, 2365, 12311, 500],
+          "service: coinsurance 10% / at least 1,000 (5 ATS bills exact), never more than the bill")
+    for k, v in zip(("coinsurance_fixed", "coinsurance_ratio"), old):
+        if v is not None:
+            s.bank.set(k, v)
     clean = fleet.sell_value(s, hooked)
     u.set_array("wheels_wear_unfixable", [hexf(0.1)] * n_w)
     check(fleet.sell_value(s, hooked) == clean, "worn-in wheel wear doesn't lower a truck's sale value")
