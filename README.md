@@ -315,8 +315,9 @@ Change parts on many vehicles at once.
 
 ### Sell
 
-- **Bulk sell** trucks or trailers. Highlight them by hand, or highlight everything in the
-  ticked garages.
+- **Bulk sell** trucks, trailers, or cars / buses (ATS cars, ETS2 buses). Highlight them by hand,
+  or highlight everything in the ticked garages. Cars and buses have no garage, so for them use
+  *Highlight all* or click; the one parked on the map is never sold.
 - A **Sells for** column shows what each one would sell for. A group of identical vehicles
   shows a range when their km or wear differ.
 - A clear red warning dialog appears before selling. Cancel is the default button.
@@ -370,6 +371,13 @@ Change parts on many vehicles at once.
 - The totals below the list add up what is shown: what it all sells for, the new price, the
   repair bills and the restore price.
 - Hover a row for its card. The text menu has the same list under **[L] Fleet list**.
+- A vehicle you added **free** with this app shows **0 (added free)** under *Sells for*, as on the
+  Sell tab: the app won't pay for something it gave you (see the purchase record under *Sell*).
+  Its card also says what the game would pay.
+- **Act on what you highlight**: *Repair*, *Replace worn parts*, *Total Restore* or *Sell...*.
+  They use the same prices and checks as the Repair and Sell tabs (Sell shows its red warning,
+  once per kind). A line above the buttons says what the highlighted rows would cost or sell for;
+  highlighted rows that need nothing are left alone.
 - A big fleet (thousands of trailers) takes a few seconds to read: the list fills when you open
   the tab, and again after a change.
 

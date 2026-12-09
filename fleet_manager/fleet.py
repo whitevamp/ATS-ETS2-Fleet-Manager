@@ -929,6 +929,7 @@ class FleetRow:
     restore: int        # Total Restore price
     price: int          # what it costs new
     like_new: bool = False  # no damage, no worn-in wear, no km on the condition: restore changes nothing
+    free: bool = False      # added free with this tool: sells for 0 here (the purchase record)
 
 
 def fleet_rows(save):
@@ -937,6 +938,7 @@ def fleet_rows(save):
     where = {t.unit: t.garage for k in ("truck", "trailer") for t in save.templates(k)}
     units = _repair_units(save)
     sells = sale_values(save, [u for u, _ in units])
+    free = free_units(save, [u for u, _ in units])
     out = []
     for u, kind in units:
         v = save.doc[u]
@@ -947,7 +949,8 @@ def fleet_rows(save):
             motor_status(save, u) if kind in MOTOR_LISTS else where.get(u, ""),
             int(v.get("odometer", "0") or 0), condition_stars(save, u), sp.damage, sp.repair_all,
             sells[u], restore_price(save, u), save.price(u),
-            not _needs_work(save, u, worn=True) and not any(integrity_km(save.doc[p]) for p in _chain(save, u))))
+            not _needs_work(save, u, worn=True) and not any(integrity_km(save.doc[p]) for p in _chain(save, u)),
+            u in free))
     return out
 
 
@@ -1087,6 +1090,12 @@ def sale_values(save, units):
         rec = bought.get(ledger.plate_of(save, u))
         out[u] = 0 if rec and rec[0] == "free" else sell_value(save, u)
     return out
+
+
+def free_units(save, units):
+    """The units the purchase record says were added FREE with this tool (they sell for 0 here)."""
+    bought = ledger.lookup(save)
+    return {u for u in units if (bought.get(ledger.plate_of(save, u)) or ("",))[0] == "free"}
 
 
 def plan_sell(save, kind, units):

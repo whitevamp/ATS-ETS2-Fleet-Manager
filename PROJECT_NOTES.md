@@ -1319,3 +1319,21 @@ RULE (fits all 32 trucks of tests 1+2):
 - Not testable as asked: "Replace all on one worn part" (a bump always damages 3+ parts); 
   "Maintenance +%" only shows on dealer offers, not owned trucks.
 
+## Fleet tab actions (built 2026-12-08, user asked)
+- Buttons under the list for the highlighted rows: Repair / Replace worn parts / Total Restore
+  (fleet.plan_repair(save, mode, [(unit, kind)]) + apply_repair, same confirm and money check as
+  the Repair tab; clean ones skipped and counted) and Sell... (plan_sell per kind, one SellDialog
+  each). A blue line shows the highlighted rows' repair bill, restore price and sale value.
+- The bottom frame is packed side="bottom" before the list so the list can expand.
+- Tested on a copy of testing001 (repair 2 + 1 clean, restore 2, sell a truck + a car: 42 -> 40).
+- User asked why 2 Volvo 9700 buses (BA-867-FZ, BA-964-FZ) sold for 0 while BA-737-FZ didn't: they
+  are FREE copies in the purchase record (sale_values -> 0, by design). The Sell tab said "(added
+  free)", the Fleet tab, Cars & buses list and motor card just said 0. Now: fleet.free_units,
+  FleetRow.free, "0  (added free)" in both lists, and the card adds what the game would pay.
+- Sell tab: third choice "Cars / buses" (user asked; before, only the Cars & buses tab sold them).
+  Its own Treeview (sell_motor_tv: type, vehicle, sells for, plate, status), filled by
+  fill_sell_motor from refresh_all and on switching; plan_sell maps "motor" to motor_kind of the
+  first unit. sell_word() = plural(motor_word()) - NOTE motor_word() is an existing method, don't
+  shadow it with an attribute (did once: TypeError). Tested on copies: ATS 6 cars sold, parked one
+  kept; ETS2 4 buses sold, parked one kept.
+
