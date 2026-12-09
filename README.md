@@ -382,6 +382,13 @@ Change parts on many vehicles at once.
   Search by city, truck or plate; scroll to zoom and drag to move.
   - It is one page (`cache\fleet_map_<game>.html`) and works offline.
   - **Outline map / Street map** switch between the two; **Show all** zooms out to the whole map.
+  - **Save as image** makes a PNG of all your garages with their names, to post on a forum
+    or share: on the street map (roads and town names; needs the offline street map) or the
+    outline map. **Normal** (up to about 3,000 px) or **Large** (twice as close, up to about
+    6,000 px, where crowded areas overlap less). An optional title, at first
+    "<profile>'s fleet - <game>" with the garage, truck and trailer counts under it, can be
+    changed or turned off. It also has the legend and the map credit (the street map's
+    OpenStreetMap licence asks for that). It goes to your browser's downloads folder.
   - **Street map** shows roads and towns under the dots. Once you've downloaded a game's
     street map (below), it works **without internet**; the switch at its top right can still
     change to OpenStreetMap online. Without the download it shows OpenStreetMap online.

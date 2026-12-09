@@ -86,7 +86,7 @@ def build_html(save, rows=None):
     m = map_data(g)
     prof = storage.profile_name_of(save.slot_dir) or ""
     data.update(land=m["land"], lines=m["lines"], source=m.get("source", ""),
-                money="$" if g == "ATS" else "€", miles=(g == "ATS"),
+                money="$" if g == "ATS" else "€", miles=(g == "ATS"), profile=prof,
                 title=f"{'American Truck Simulator' if g == 'ATS' else 'Euro Truck Simulator 2'}"
                       f"{' - ' + prof if prof else ''}",
                 made=datetime.now().strftime("%Y-%m-%d %H:%M"), offline=street_map_info(g))
@@ -270,6 +270,14 @@ _PAGE = r"""<!DOCTYPE html>
      behind them is the map's own colour instead of Leaflet's light grey. */
   #osm .leaflet-tile-container .leaflet-tile { width: 257px !important; height: 257px !important; }
   #osm.leaflet-container { background: var(--land); }
+  .dlg { position: absolute; top: 10px; right: 10px; z-index: 1500; width: 350px; background: var(--panel);
+         border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+  .dlg .opt { margin-top: 10px; }
+  .dlg .muted { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .dlg input[type=text] { font: inherit; width: 100%; margin-top: 4px; padding: 4px 8px; border: 1px solid var(--line);
+                          border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .dlg label.off { color: var(--muted); }
+  #istatus { margin-top: 8px; font-size: 13px; }
   .seg { display: inline-flex; }
   .seg button { border-radius: 0; }
   .seg button:first-child { border-radius: 6px 0 0 6px; }
@@ -313,9 +321,26 @@ _PAGE = r"""<!DOCTYPE html>
       <button id="outline" class="on" title="The outline map (states / countries)">Outline map</button>
       <button id="street" title="A street map (offline when downloaded, else OpenStreetMap online)">Street map</button>
     </span>
+    <button id="img" title="Save a picture of all your garages with their names, to share">Save as image</button>
   </div>
 </header>
 <div id="mapwrap">
+  <div id="imgdlg" class="dlg" hidden>
+    <b>Save the map as an image</b>
+    <div class="muted">A PNG of all your garages with their names, to post or share.</div>
+    <div class="opt">Map:
+      <label><input type="radio" name="imap" value="street"> Street map</label>
+      <label><input type="radio" name="imap" value="outline"> Outline map</label></div>
+    <div class="muted" id="imapnote"></div>
+    <div class="opt">Size:<br>
+      <label><input type="radio" name="isize" value="normal" checked> Normal <span class="muted" id="szn"></span></label><br>
+      <label><input type="radio" name="isize" value="large"> Large <span class="muted" id="szl"></span></label></div>
+    <div class="opt"><label><input type="checkbox" id="ititle" checked> Title:</label><br>
+      <input type="text" id="ititletext" maxlength="80"></div>
+    <div class="muted">The title shows your profile name; change it or untick it if you'd rather not.</div>
+    <div class="opt"><button id="isave" class="on">Save image</button> <button id="iclose">Close</button></div>
+    <div id="istatus"></div>
+  </div>
   <svg id="map" xmlns="http://www.w3.org/2000/svg"><g id="vp"></g></svg>
   <div id="osm"></div>
   <div id="tip"></div>
@@ -533,21 +558,27 @@ function mode(street) {
 }
 $("#street").addEventListener("click", () => mode(true));
 $("#outline").addEventListener("click", () => mode(false));
+let libsP = null;
+function libs() {   // Leaflet and the offline map's drawing code come from the app itself (no internet needed)
+  if (!libsP) {
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "/lib/leaflet.css";
+    document.head.appendChild(css);
+    const load = src => new Promise((ok, bad) => {
+      const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad;
+      document.head.appendChild(s);
+    });
+    libsP = load("/lib/leaflet.js").then(() => D.offline ? load("/lib/protomaps-leaflet.js") : null);
+  }
+  return libsP;
+}
 function loadOsm() {
   if (location.protocol === "file:") {   // OpenStreetMap blocks tiles for pages opened as a file
     $("#osm").innerHTML = '<div style="padding:20px;max-width:520px">The street map only works when the ' +
       'page is opened from the app (Fleet tab: <b>Open fleet map</b>). The outline map works either way.</div>';
     return;
   }
-  // Leaflet and the offline map's drawing code come from the app itself (no internet needed)
-  const css = document.createElement("link");
-  css.rel = "stylesheet"; css.href = "/lib/leaflet.css";
-  document.head.appendChild(css);
-  const load = src => new Promise((ok, bad) => {
-    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad;
-    document.head.appendChild(s);
-  });
-  load("/lib/leaflet.js").then(() => D.offline ? load("/lib/protomaps-leaflet.js") : null).then(() => {
+  libs().then(() => {
     osm = L.map("osm", {worldCopyJump: true, maxZoom: 16});
     const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     const online = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: OSM});
@@ -582,6 +613,242 @@ function loadOsm() {
     $("#osm").innerHTML = '<div style="padding:20px">The street map could not be loaded. Close this page ' +
                           'and open it again from the app.</div>';
   });
+}
+
+// ---- save as image: every garage with its name on one picture (street map or outline map)
+const PAD = {l: 50, r: 200, t: 120, b: 70};                 // room for names, title and legend
+const GAME = D.game === "ATS" ? "American Truck Simulator" : "Euro Truck Simulator 2";
+const MX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;   // web map pixels at zoom z
+const MY = (lat, z) => { const s = Math.sin(lat * Math.PI / 180);
+                         return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z; };
+const imgPts = () => placed.length ? placed.map(g => [g.lat, g.lon]) : D.towns.map(t => [t[0], t[1]]);
+const canStreet = () => location.protocol !== "file:" && !!D.offline;
+
+function streetBox(z, minW, minH) {
+  const pts = imgPts(), xs = pts.map(p => MX(p[1], z)), ys = pts.map(p => MY(p[0], z));
+  const b = {z, x0: Math.min(...xs) - PAD.l, y0: Math.min(...ys) - PAD.t,
+             W: Math.max(...xs) - Math.min(...xs) + PAD.l + PAD.r, H: Math.max(...ys) - Math.min(...ys) + PAD.t + PAD.b};
+  if (b.W < minW) { b.x0 -= (minW - b.W) / 2; b.W = minW; }
+  if (b.H < minH) { b.y0 -= (minH - b.H) / 2; b.H = minH; }
+  for (const k of ["x0", "y0", "W", "H"]) b[k] = Math.round(b[k]);
+  return b;
+}
+function streetPlan(large) {
+  // Normal: the closest zoom (at most 10) where it fits in 3000 px; Large: one zoom closer
+  let z = 10;
+  while (z > 2 && Math.max(streetBox(z, 0, 0).W, streetBox(z, 0, 0).H) > 3000) z--;
+  return large ? streetBox(Math.min(z + 1, 11), 2400, 1600) : streetBox(z, 1400, 1000);
+}
+function outlinePlan(large) {
+  const L = large ? 5200 : 2600, pr = imgPts().map(p => P(p[0], p[1]));
+  const xs = pr.map(p => p[0]), ys = pr.map(p => p[1]);
+  const w = Math.max(Math.max(...xs) - Math.min(...xs), 4), h = Math.max(Math.max(...ys) - Math.min(...ys), 3);
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const s = Math.min((L - PAD.l - PAD.r) / w, (L - PAD.t - PAD.b) / h);
+  return {s, x0: cx - w / 2, y0: cy - h / 2, W: Math.round(w * s + PAD.l + PAD.r), H: Math.round(h * s + PAD.t + PAD.b)};
+}
+const imgMap = () => document.querySelector("input[name=imap]:checked").value;
+const imgLarge = () => document.querySelector("input[name=isize]:checked").value === "large";
+const plan = (map, large) => map === "street" ? streetPlan(large) : outlinePlan(large);
+
+function imgDialog() {
+  const dlg = $("#imgdlg");
+  dlg.hidden = !dlg.hidden;
+  if (dlg.hidden) return;
+  if (!$("#ititletext").value)
+    $("#ititletext").value = (D.profile ? D.profile + "'s fleet" : "My fleet") + " - " + GAME;
+  const street = $("#street").classList.contains("on") && canStreet();
+  document.querySelector(`input[name=imap][value=${street ? "street" : "outline"}]`).checked = true;
+  const sr = document.querySelector("input[name=imap][value=street]");
+  sr.disabled = !canStreet();
+  sr.parentElement.classList.toggle("off", !canStreet());
+  $("#imapnote").textContent = canStreet() ? "" : location.protocol === "file:"
+    ? "Street map: open the map from the app (Fleet tab: Open fleet map)."
+    : "Street map: needs the offline street map (Fleet tab: Download offline street map...).";
+  imgSizes();
+}
+function imgSizes() {
+  const m = imgMap();
+  for (const [id, large] of [["#szn", false], ["#szl", true]]) {
+    const p = plan(m, large);
+    $(id).textContent = `(${p.W.toLocaleString("en-US")} x ${p.H.toLocaleString("en-US")} px)`;
+  }
+  $("#istatus").textContent = "";
+}
+for (const r of document.querySelectorAll("#imgdlg input[type=radio]")) r.addEventListener("change", imgSizes);
+$("#img").addEventListener("click", imgDialog);
+$("#iclose").addEventListener("click", () => $("#imgdlg").hidden = true);
+$("#isave").addEventListener("click", saveImage);
+
+let imgBusy = false;
+async function saveImage() {
+  if (imgBusy) return;
+  imgBusy = true; $("#isave").disabled = true;
+  const st = $("#istatus"), map = imgMap(), p = plan(map, imgLarge());
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = p.W; cv.height = p.H;
+    const ctx = cv.getContext("2d");
+    let at, credit, note = "";
+    if (map === "street") {
+      st.textContent = "Drawing the street map...";
+      const r = await streetImage(ctx, p, t => st.textContent = t);
+      at = r.at; note = r.note;
+      credit = "Map data © OpenStreetMap contributors · Protomaps";
+    } else {
+      outlineImage(ctx, p);
+      at = g => { const [x, y] = P(g.lat, g.lon); return [PAD.l + (x - p.x0) * p.s, PAD.t + (y - p.y0) * p.s]; };
+      credit = "Outline: Natural Earth · Towns: GeoNames";
+    }
+    st.textContent = "Adding the garages...";
+    overlay(ctx, p.W, p.H, at, credit);
+    st.textContent = "Saving the picture...";
+    const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+    if (!blob) throw new Error("the browser couldn't make a picture this big - try Normal");
+    const a = document.createElement("a"), name = "fleet_map_" + D.game.toLowerCase() +
+      (D.profile ? "_" + D.profile.replace(/[^\w-]+/g, "_") : "") + (imgLarge() ? "_large" : "") + ".png";
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    st.textContent = `Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB) to your downloads.` + note;
+  } catch (e) {
+    st.textContent = "Couldn't make the image: " + (e && e.message || e);
+  } finally {
+    imgBusy = false; $("#isave").disabled = false;
+  }
+}
+
+async function streetImage(ctx, p, say) {
+  // a hidden street map the size of the picture, at the picture's zoom; when all its pieces
+  // are drawn, they are copied onto the picture one by one
+  await libs();
+  const box = document.createElement("div");
+  box.style.cssText = `position:fixed;left:-${p.W + 1000}px;top:0;width:${p.W}px;height:${p.H}px`;
+  document.body.appendChild(box);
+  const m = L.map(box, {zoomControl: false, attributionControl: false, fadeAnimation: false,
+                        zoomAnimation: false, markerZoomAnimation: false, maxZoom: 16});
+  try {
+    m.setView(m.unproject(L.point(p.x0 + p.W / 2, p.y0 + p.H / 2), p.z), p.z, {animate: false});
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches, layers = [];
+    layers.push(protomapsL.leafletLayer({url: D.offline.url, flavor: dark ? "dark" : "light", lang: "en",
+                                         maxDataZoom: D.offline.zoom}));
+    const det = D.offline.detail;
+    if (det && p.z >= det.minzoom) {
+      const top = protomapsL.leafletLayer({url: det.url, flavor: dark ? "dark" : "light", lang: "en",
+                                           maxDataZoom: det.zoom, minZoom: det.minzoom});
+      top.backgroundColor = null;
+      layers.push(top);
+    }
+    let started = 0, done = 0;
+    const waits = layers.map(l => new Promise(ok => {
+      l.on("tileloadstart", () => { started++; say(`Drawing the street map: ${done} of ${started} pieces...`); });
+      l.on("tileload tileerror", () => { done++; say(`Drawing the street map: ${done} of ${started} pieces...`); });
+      l.once("load", ok);
+      l.addTo(m);
+    }));
+    const finished = await Promise.race([Promise.all(waits).then(() => true),
+                                         new Promise(ok => setTimeout(() => ok(false), 300000))]);
+    const cs = getComputedStyle(document.documentElement);
+    ctx.fillStyle = cs.getPropertyValue("--land").trim();
+    ctx.fillRect(0, 0, p.W, p.H);
+    const b0 = box.getBoundingClientRect();
+    for (const t of box.querySelectorAll("canvas.leaflet-tile")) {
+      const b = t.getBoundingClientRect();
+      ctx.drawImage(t, Math.round(b.left - b0.left), Math.round(b.top - b0.top), Math.round(b.width), Math.round(b.height));
+    }
+    const at = g => { const q = m.latLngToContainerPoint([g.lat, g.lon]); return [q.x, q.y]; };
+    const pts = placed.map(g => [g, at(g)]);       // worked out before the hidden map goes
+    return {at: g => pts.find(x => x[0] === g)[1],
+            note: finished ? "" : " Some map pieces took too long and may be blank."};
+  } finally {
+    m.remove(); box.remove();
+  }
+}
+
+function outlineImage(ctx, p) {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  const X = (lat, lon) => { const [x, y] = P(lat, lon); return [PAD.l + (x - p.x0) * p.s, PAD.t + (y - p.y0) * p.s]; };
+  ctx.fillStyle = v("--sea"); ctx.fillRect(0, 0, p.W, p.H);
+  const trace = (rings, close) => {
+    ctx.beginPath();
+    for (const r of rings) {
+      r.forEach((pt, i) => { const [x, y] = X(pt[1], pt[0]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      if (close) ctx.closePath();
+    }
+  };
+  trace(D.land, true);
+  ctx.fillStyle = v("--land"); ctx.fill();
+  ctx.lineJoin = "round";
+  if (D.lines.length) { trace(D.lines, false); ctx.strokeStyle = v("--state"); ctx.lineWidth = 1; ctx.stroke(); }
+  trace(D.land, true); ctx.strokeStyle = v("--border"); ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = v("--town");
+  for (const [lat, lon] of D.towns) {
+    const [x, y] = X(lat, lon);
+    ctx.beginPath(); ctx.arc(x, y, 2, 0, 2 * Math.PI); ctx.fill();
+  }
+}
+
+function overlay(ctx, W, H, at, credit) {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  const font = "Segoe UI, system-ui, sans-serif";
+  const list = placed.slice().sort((a, b) => count(b) - count(a));
+  const rad = g => 4 + Math.sqrt(count(g)) * 2.2;
+  const boxes = [];
+  for (const g of list) {          // biggest first, so small dots stay on top and visible
+    const [x, y] = at(g), r = rad(g);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.globalAlpha = .9; ctx.fillStyle = v(g.hq ? "--hq" : "--dot"); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.lineWidth = needs(g) ? 3 : 1.5; ctx.strokeStyle = needs(g) ? v("--warn") : "#fff"; ctx.stroke();
+    boxes.push([x - r, y - r, x + r, y + r]);
+  }
+  // names: right of the dot, else left, above or below - wherever they don't cover another name
+  ctx.font = `600 13px ${font}`; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const hit = b => b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2 ||
+    boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  for (const g of list) {
+    const [x, y] = at(g), r = rad(g), w = ctx.measureText(g.label).width, h = 16;
+    const tries = [[x + r + 4, y], [x - r - 4 - w, y], [x - w / 2, y - r - 3 - h / 2], [x - w / 2, y + r + 3 + h / 2]];
+    const pick = tries.find(([tx, ty]) => !hit([tx, ty - h / 2, tx + w, ty + h / 2])) || tries[0];
+    boxes.push([pick[0], pick[1] - h / 2, pick[0] + w, pick[1] + h / 2]);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = v("--land"); ctx.strokeText(g.label, pick[0], pick[1]);
+    ctx.fillStyle = v("--ink"); ctx.fillText(g.label, pick[0], pick[1]);
+  }
+  const panel = (x, y, w, h) => {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, 8); else ctx.rect(x, y, w, h);
+    ctx.globalAlpha = .92; ctx.fillStyle = v("--panel"); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.lineWidth = 1; ctx.strokeStyle = v("--line"); ctx.stroke();
+  };
+  ctx.textBaseline = "alphabetic";
+  if ($("#ititle").checked && $("#ititletext").value.trim()) {
+    const t = $("#ititletext").value.trim();
+    const sub = `${D.garages.length} garage${D.garages.length === 1 ? "" : "s"} · ${nT} truck${nT === 1 ? "" : "s"}` +
+                ` · ${nR} trailer${nR === 1 ? "" : "s"}`;
+    ctx.font = `700 26px ${font}`; const w1 = ctx.measureText(t).width;
+    ctx.font = `15px ${font}`; const w2 = ctx.measureText(sub).width;
+    panel(20, 20, Math.max(w1, w2) + 32, 78);
+    ctx.fillStyle = v("--ink"); ctx.font = `700 26px ${font}`; ctx.fillText(t, 36, 56);
+    ctx.fillStyle = v("--muted"); ctx.font = `15px ${font}`; ctx.fillText(sub, 36, 84);
+  }
+  // legend (bottom left) and the map credit (bottom right)
+  ctx.font = `13px ${font}`;
+  const items = [["--dot", "garage"], ["--hq", "HQ"], [null, "something to repair"]];
+  const tail = "  ·  dot size = vehicles parked";
+  let lw = 16 + ctx.measureText(tail).width;
+  for (const [, s] of items) lw += 22 + ctx.measureText(s).width;
+  panel(20, H - 52, lw, 32);
+  let lx = 34; const ly = H - 36;
+  for (const [c, s] of items) {
+    ctx.beginPath(); ctx.arc(lx + 5, ly, 6, 0, 2 * Math.PI);
+    if (c) { ctx.fillStyle = v(c); ctx.fill(); } else { ctx.lineWidth = 2.5; ctx.strokeStyle = v("--warn"); ctx.stroke(); }
+    ctx.fillStyle = v("--ink"); ctx.textBaseline = "middle"; ctx.fillText(s, lx + 16, ly + 1);
+    lx += 22 + ctx.measureText(s).width;
+  }
+  ctx.fillStyle = v("--muted"); ctx.fillText(tail, lx - 6, ly + 1);
+  ctx.font = `12px ${font}`;
+  const cw = ctx.measureText(credit).width;
+  panel(W - cw - 40, H - 46, cw + 20, 26);
+  ctx.fillStyle = v("--muted"); ctx.fillText(credit, W - cw - 30, H - 32);
 }
 
 window.show = show;

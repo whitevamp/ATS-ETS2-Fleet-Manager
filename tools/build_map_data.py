@@ -49,7 +49,7 @@ HAND = {"ATS": {"hilt": (41.997, -122.633), "hornbrook": (41.910, -122.556), "sa
                 "east_st_loui": (38.6245, -90.151), "port_fourcho": (29.106, -90.198),
                 "st_joseph": (39.7675, -94.8467), "primm": (35.6105, -115.3883),
                 "st_george": (37.1041, -113.5841)},
-        "ETS2": {"europoort": (51.95, 4.13), "artand": (47.12, 21.95), "hamzabeyli": (41.96, 26.55),
+        "ETS2": {"europoort": (51.95, 4.13), "veli_tarnovo": (43.076, 25.617), "artand": (47.12, 21.95), "hamzabeyli": (41.96, 26.55),
                  "kapikule": (41.72, 26.36), "olkiluoto": (61.236, 21.44), "civaux": (46.447, 0.667),
                  "golfech": (44.11, 0.85), "lacq": (43.41, -0.62), "paluel": (49.84, 0.63),
                  "corticadas": (38.77, -8.38), "port_sagunt": (39.65, -0.23), "vandellos": (40.99, 0.83),
@@ -102,7 +102,7 @@ def geonames_index(folder):
             cc, a1, pop = row[8], row[10], int(row[14] or 0)
             names = {row[1], row[2]} if cc == "US" else {row[1], row[2], *row[3].split(",")}
             for n in names:
-                if not n:
+                if not norm(n):      # Cyrillic / Greek etc. only: nothing left to match on
                     continue
                 k = (cc, a1 if cc == "US" else "", norm(n))
                 score = (n in (row[1], row[2]), pop)
@@ -134,7 +134,7 @@ def main(folder):
         cities, missing = {}, []
         for tok, (name, country) in game_cities(game).items():
             cc, a1 = ("US", STATES.get(country, "?")) if game == "ATS" else (ISO.get(country, "?"), "")
-            hit = next((idx[k] for k in ((cc, a1, norm(n)) for n in (name, tok.replace("_", " "))) if k in idx), None)
+            hit = next((idx[k] for k in ((cc, a1, norm(n)) for n in (name, tok.replace("_", " ")) if norm(n)) if k in idx), None)
             if tok in HAND[game]:
                 cities[tok] = list(HAND[game][tok])
             elif hit:

@@ -1424,4 +1424,25 @@ RULE (fits all 32 trucks of tests 1+2):
   the 4 files downloaded before this. pmtiles.write now collects tiles in a temp file on disk
   (was ~1 GB in memory for ETS2 names). Window tested on MaeLing with files redirected to the
   scratchpad: check 23 MB, Stop leaves nothing, download + "You have" updated.
+- Save as image (2026-12-09), all in the page JS (fleetmap.py): header button -> #imgdlg.
+  Street: a hidden Leaflet map (position:fixed off screen) the size of the picture at one zoom,
+  offline protomaps layers (detail layer only if z >= its minzoom), wait for each layer's "load"
+  (5 min cap), then drawImage every canvas.leaflet-tile at its getBoundingClientRect offset.
+  Normal zoom = the closest <= 10 where the garages + PAD fit in 3000 px; Large = that + 1
+  (<= 11). Outline: drawn on the canvas from D.land / D.lines / D.towns with P(), 2600 / 5200
+  px. Then overlay(): dots, names placed right / left / above / below where they don't hit
+  another name or dot (else right), title box, legend, credit. Street image only from the
+  offline map (bulk-loading OSM's own tiles is against their tile policy). libs() loads
+  Leaflet + protomaps once for both. D.profile added for the default title. Checked:
+  MaeLing 1538x2427 / 2826x4664, whitevamp47 2959x2903 / 5667x5616 (9 MB, ~4 s), ATS
+  testing001 1863x1464; outline 1621x2600 and 5200x4053.
+- BUG FIXED 2026-12-09 (user found it in a saved image: garages stacked east of the map):
+  build_map_data.norm() strips non-Latin names to "", so every town whose def/city name is
+  Cyrillic or Greek (Russia, Bulgaria, Serbia, Bosnia, Montenegro, N. Macedonia, Greece: 48)
+  matched the biggest GeoNames town with an all-non-Latin name in that country (Moscow, Sofia,
+  Athens...). Now empty normalized names are skipped both when indexing and matching, so the
+  token (petersburg, plovdiv...) is used. veli_tarnovo added to HAND. 43 towns moved, none
+  stacked any more; ATS unchanged. Check after a rebuild: no two towns at the same position.
+  The ETS2 street-names file downloaded before this has boxes at the wrong places for those
+  towns: download it again.
 

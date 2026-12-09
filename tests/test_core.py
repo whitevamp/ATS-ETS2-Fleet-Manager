@@ -432,8 +432,12 @@ def test_fleet_overview(work):
     in_gar = sum(len(g["trucks"]) + len(g["trailers"]) for g in d["garages"])
     check(in_gar + len(d["elsewhere"]) == len(rows), "fleet map: every vehicle once (a garage or elsewhere)")
     check(all(g["lat"] is not None for g in d["garages"]), "fleet map: every owned garage has a position")
+    spots = [tuple(v) for gm in ("ATS", "ETS2") for v in fleetmap.map_data(gm)["cities"].values()]
+    check(len(set(spots)) == len(spots), "fleet map: no two towns share a position (non-Latin names placed)")
     page = fleetmap.write_map(s, rows, Path(work) / "map.html").read_text(encoding="utf-8")
     check("%%" not in page and '"garages"' in page and "</script>" in page, "fleet map: the page is complete")
+    check('id="isave"' in page and '"profile":' in page and "OpenStreetMap contributors" in page,
+          "fleet map: Save as image is there, with the profile for its title and the map credit")
     # the server hands out only the map pages, the bundled map code and the street maps
     ok = fleetmap._served_file(work, "/map.html") is None and fleetmap._served_file(work, "/../settings.json") is None
     ok = ok and fleetmap._served_file(work, "/lib/../../sii.py") is None and fleetmap._served_file(work, "/lib/x.js") is None
