@@ -2198,6 +2198,7 @@ class MainFrame(ttk.Frame):
             ttk.Button(row, text=text, command=cmd).pack(side="left", padx=(6, 0))
         ttk.Button(row, text="Clear highlight",
                    command=lambda: tv.selection_remove(tv.selection())).pack(side="left", padx=(16, 0))
+        ttk.Button(row, text="Export list to CSV...", command=self.fleet_export).pack(side="left", padx=(16, 0))
         self.fleet_rows, self.fleet_for = None, None   # the rows and the save state they were built for
         self.fleet_sort, self.fleet_desc = None, False
         return f
@@ -2233,6 +2234,7 @@ class MainFrame(ttk.Frame):
             key = lambda r: (getattr(r, attr) is None, getattr(r, attr) or 0) \
                 if attr not in ("kind", "name", "plate", "where") else str(getattr(r, attr)).lower()
             rows = sorted(rows, key=key, reverse=self.fleet_desc)
+        self.fleet_shown = rows   # what Export saves: this filter, this order
         tv = self.fleet_tv
         keep = set(tv.selection())
         tv.delete(*tv.get_children())
@@ -2265,6 +2267,25 @@ class MainFrame(ttk.Frame):
             f"Damaged (Repair): {sum(1 for r in rows if r.repair)}, {money(g, sum(r.repair for r in rows))} "
             f"before any coinsurance   -   not like new (Total Restore): {len(worn)}, "
             f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"))
+
+    def fleet_export(self):
+        """Save the rows the list shows (its filter and order) as a CSV for Excel / Sheets."""
+        rows = getattr(self, "fleet_shown", None)
+        if not rows:
+            messagebox.showinfo(APP, "The list is empty - pick another 'Show' choice first.")
+            return
+        path = filedialog.asksaveasfilename(
+            title="Export the fleet list", defaultextension=".csv",
+            initialdir=str(Path.home() / "Documents"), initialfile=fleet.fleet_csv_name(self.save),
+            filetypes=[("CSV (Excel, Google Sheets)", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            n = fleet.write_fleet_csv(self.save, rows, path)
+        except OSError as e:   # e.g. the file is open in Excel
+            messagebox.showerror(APP, f"Couldn't write the file:\n{e}\n\nIf it is open in Excel, close it and try again.")
+            return
+        messagebox.showinfo(APP, f"Saved {n} rows to:\n{path}")
 
     def fleet_picked(self):
         """[(unit, kind)] of the highlighted rows."""

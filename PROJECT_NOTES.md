@@ -1336,4 +1336,8 @@ RULE (fits all 32 trucks of tests 1+2):
   first unit. sell_word() = plural(motor_word()) - NOTE motor_word() is an existing method, don't
   shadow it with an attribute (did once: TypeError). Tested on copies: ATS 6 cars sold, parked one
   kept; ETS2 4 buses sold, parked one kept.
+- Fleet CSV export (2026-12-08): fleet.write_fleet_csv(save, rows, path) + fleet_csv_name(save);
+  utf-8-sig so Excel reads accents/euro; plain numbers, ATS distance in miles. GUI exports
+  self.fleet_shown (set in show_fleet = current filter + sort); CLI [L] asks after printing.
+  Tested on copies: rows and order equal the list (ATS 21 worn, ETS2 12 worn).
 

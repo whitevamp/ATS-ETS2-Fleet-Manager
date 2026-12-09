@@ -371,6 +371,10 @@ Change parts on many vehicles at once.
 - The totals below the list add up what is shown: what it all sells for, the new price, the
   repair bills and the restore price.
 - Hover a row for its card. The text menu has the same list under **[L] Fleet list**.
+- **Export list to CSV...** saves what the list shows (its filter and order) as a file Excel or
+  Google Sheets opens, named like *Fleet ATS MyProfile 2026-12-08.csv* in Documents. Money and
+  distance are plain numbers you can sum and sort; the currency and km / miles are in the headings.
+  [L] Fleet list in the text menu offers the same after printing the list. Only reads the save.
 - A vehicle you added **free** with this app shows **0 (added free)** under *Sells for*, as on the
   Sell tab: the app won't pay for something it gave you (see the purchase record under *Sell*).
   Its card also says what the game would pay.

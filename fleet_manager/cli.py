@@ -621,13 +621,22 @@ def fleet_list(save):
     dist = (lambda k: k) if save.game == "ETS2" else (lambda k: round(k * 0.621371))
     print(f"\n  {'type':<8}{'vehicle':<34}{'plate':<12}{km:>10}  {'cond':<6}{'dmg':>5}"
           f"{'repair':>11}{'sells for':>13}{'restore':>13}")
-    for r in sorted(rows, key=key):
+    rows = sorted(rows, key=key)
+    for r in rows:
         print(f"  {r.kind:<8}{r.name[:33]:<34}{(r.plate or '-')[:11]:<12}{dist(r.km):>10,}  {r.stars}/5   "
               f"{'' if r.damage is None else str(r.damage) + '%':>4}{money(save, r.repair) if r.repair else '-':>11}"
               f"{money(save, r.sells):>13}{money(save, r.restore):>13}")
     print(f"  {len(rows)} in all - sells for {money(save, sum(r.sells for r in rows))}, "
           f"{sum(1 for r in rows if r.repair)} to repair ({money(save, sum(r.repair for r in rows))}), "
           f"{sum(1 for r in rows if r.stars < 5)} below 5 stars")
+    if ask_yes("Save this list as a CSV file (Excel, Google Sheets)?", default=False):
+        default = Path.home() / "Documents" / fleet.fleet_csv_name(save)
+        path = ask("File", str(default)).strip().strip('"') or str(default)
+        try:
+            n = fleet.write_fleet_csv(save, rows, path)
+            print(f"  Saved {n} rows to {path}")
+        except OSError as e:
+            print(f"  Couldn't write it ({e}). If it is open in Excel, close it and try again.")
 
 
 def repair_fleet(save, state):

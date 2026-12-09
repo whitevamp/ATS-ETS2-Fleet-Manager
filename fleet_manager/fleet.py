@@ -932,6 +932,36 @@ class FleetRow:
     free: bool = False      # added free with this tool: sells for 0 here (the purchase record)
 
 
+def fleet_csv_name(save):
+    """A file name for the export: 'Fleet ATS <profile> <date>.csv'."""
+    import datetime
+    from . import storage
+    prof = storage.profile_name_of(save.slot_dir) or "profile"
+    prof = re.sub(r'[<>:"/\\|?*]+', "_", prof).strip() or "profile"
+    return f"Fleet {save.game} {prof} {datetime.date.today():%Y-%m-%d}.csv"
+
+
+def write_fleet_csv(save, rows, path):
+    """Write fleet rows to a CSV file Excel / Sheets open directly. Money and distance are plain
+    numbers (so they can be summed and sorted); the currency and unit are in the headings."""
+    import csv
+    cur = "USD" if save.game == "ATS" else "EUR"
+    miles = save.game == "ATS"
+    dist = (lambda km: round(km * 0.621371)) if miles else (lambda km: km)
+    head = ["Type", "Vehicle", "Plate", "Where", "miles" if miles else "km", "Stars", "Damage %",
+            f"Repair ({cur})", f"Sells for ({cur})", "Added free", f"Total Restore ({cur})", "Like new",
+            f"New price ({cur})"]
+    # utf-8-sig: Excel then reads accents and the like correctly
+    with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(head)
+        for r in rows:
+            w.writerow([r.kind.capitalize(), r.name, r.plate or "", r.where or "", dist(r.km), r.stars,
+                        "" if r.damage is None else r.damage, r.repair, r.sells, "yes" if r.free else "",
+                        r.restore, "yes" if r.like_new else "", r.price])
+    return len(rows)
+
+
 def fleet_rows(save):
     """One row per truck, trailer set, car and bus: the numbers the other tabs show, together."""
     from .savegame import _plate_text
