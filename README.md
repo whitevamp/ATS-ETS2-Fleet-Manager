@@ -518,18 +518,22 @@ Change parts on many vehicles at once.
 
 The app ships with tables built from the games' own files: part prices, part names, which
 parts fit what, trailer bodies, cities, recruitment agencies and driver names. These are in
-`fleet_manager\data\`. After a big game update or a new DLC, they can be rebuilt:
+`fleet_manager\data\`. After a big game update or a new DLC, they can be rebuilt.
+
+**[UPDATING.md](UPDATING.md) is the full step-by-step guide**: which steps each kind of update
+needs, the exact commands, what the tools should print, how to check it worked and what to
+commit. In short:
 
 1. Extract the game's `def` files (base game and DLC archives) to `C:\ets2_src` (ETS2) or
    `C:\ats_src` (ATS), for example with SCS's own extractor.
-2. Run:
+2. Run (this also rebuilds the lights / toys / horns table):
 
 ```powershell
 python tools\build_price_table.py
 ```
 
 The prices of lights, toys and horns (`hookups_<game>.json.gz`) are read straight from the
-installed games, with no extracting needed:
+installed games, so they can also be rebuilt alone, with no extracting needed:
 
 ```powershell
 python tools\build_price_table.py --hookups-only
@@ -656,3 +660,31 @@ The backup made before the write lets you get your save back while the bug gets 
   This app is a fan project. It is not made, supported or endorsed by SCS Software.
 - **Claude** (Anthropic) wrote the code. I did the testing, checked the results in game,
   and directed the work.
+
+---
+
+## Licence
+
+The ATS-ETS2 Fleet Manager is licensed under the
+**[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)**
+(full text in [LICENSE.md](LICENSE.md)). In plain words:
+
+- You may use it, change it and share it, also changed versions, **for any noncommercial
+  purpose**: playing, modding, learning, hobby projects, clubs, schools and the like.
+- **No commercial use**: don't sell it or a changed version, and don't use it to make money.
+- **Keep the credit**: anyone who passes it on must include the licence (or its link) and the
+  `Required Notice:` line at the top of LICENSE.md.
+- It comes **as is**, with no warranty. Back up your saves.
+
+The plain-words list is a summary; the licence text is what counts.
+
+These parts are not covered by that licence and keep their own terms (see Credits above):
+
+- `tools\ets2-decrypt.exe`: MIT (`tools\ets2-decrypt-LICENSE.txt`).
+- `fleet_manager\data\web\`: Leaflet (BSD-2-Clause) and protomaps-leaflet (BSD-3-Clause),
+  with their licence files.
+- `fleet_manager\data\map_<game>.json.gz`: town positions from GeoNames (CC BY 4.0) and
+  outlines from Natural Earth (public domain).
+- The street maps you download: OpenStreetMap data (ODbL).
+- The part prices, part names and city lists in `fleet_manager\data\` are read from the games'
+  own files and belong to SCS Software.

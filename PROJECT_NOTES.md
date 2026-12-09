@@ -1455,4 +1455,20 @@ RULE (fits all 32 trucks of tests 1+2):
   totals, vehicles elsewhere, cars/buses). Default: names if <= 30 placed garages, else list.
   D.motors {car, bus} from fleet.owned_motors (cars/buses have no garage) -> title subtitle and
   list footer. Checked whitevamp47: list 3290x2903 (2 columns), names Large 5002x5616.
+- UPDATING.md (2026-12-09): the step-by-step guide for game updates / DLC (extract defs ->
+  unlock mods -> build_price_table -> build_map_data -> street maps -> tests -> commit), linked
+  from README. Added `--map-only` to scripting_folder\ATS_SRC_Files_Plus_DLC\extract_scs.py
+  (keep_only ["map"]) so the map extraction needs no CONFIG edit. extract_scs re-extracts only
+  archives whose size/mtime changed. build_price_table's default run already does compat +
+  hookups.
 
+- Licence + privacy (2026-12-09): LICENSE.md = PolyForm Noncommercial 1.0.0, official text
+  unchanged, with "Required Notice: Copyright 2026 whitevamp (repo URL)" on top; README
+  "Licence" section lists the parts under their own terms. Docs use ~\Documents\... instead
+  of the Windows user path (user's wish: no account name in public files).
+  tools/ets2-decrypt.exe rebuilt from ..\ets2-decrypt with `go build -trimpath -buildvcs=false
+  -ldflags="-s -w"`: the old build carried its build folder (C:\Users\<name>\Downloads\...).
+  Same output as the old build on 8 real saves (ETS2 + ATS, ScsC + plain). Rebuild the same way
+  if the tool is ever updated. The old exe stays in the first commit's history.
+- Private repo: the parent TruckSimTools folder is its own (private) git repo; its .gitignore
+  leaves out this folder, ets2-decrypt/, "New folder/", decoded saves and build/ folders.
