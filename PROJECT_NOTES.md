@@ -377,7 +377,7 @@ Unlocks tab: each section says "Already ..." in green and greys its button when 
   copies of it: game.log.txt "Active workshop mod ID <id> (name: X, version:", every profile's
   active_mods and recent saves' info.sii dependencies (`known_names`). For Workshop mods that name
   wins over the manifest's; else manifest; else first description line; else "Workshop item <id>".
-- Game version: <library>\steamapps\common\<game>ersion.scs (version.sii, HashFS v2), else
+- Game version: <library>\steamapps\common\<game>\version.scs (version.sii, HashFS v2), else
   game.log.txt `g_game_version`. Build choice (`pick_build`): first versions.sii entry whose
   compatible_versions match, else the first with none; matched the game's own choice for 31/31 ATS
   and 205/205 ETS2 mods (game.log mount lines).
@@ -1414,4 +1414,14 @@ RULE (fits all 32 trucks of tests 1+2):
   was MaeLing-only). --zoom 14 --km 8, 237 towns, 916 MB (replaces the 110 MB file). Checked:
   Kiel z16 (Holstenstrasse, Falckstrasse...) and Reims still named. Profiles: whitevamp47,
   testing001-003 own 237 garages each.
+- Street maps from the app (2026-12-08): Fleet tab "Offline street map..." -> StreetMapDialog
+  (gui.py, not modal, one at a time). Shared code moved to fleet_manager/streetmaps.py
+  (REGION, DETAIL levels standard=(z14, 8 km) / full=(z15, 17 km), latest_build, plan_base,
+  plan_detail, towns_of(save), towns_all_profiles, download(plan, progress, cancel) via a .part
+  file, installed()). tools/get_street_map.py is now a thin wrapper (--detail, --profile, --full,
+  --zoom; --km dropped). Each map gets a <name>.json (build, zoom, date, bytes, towns) so the
+  window can say what you have and warn when a new names file drops towns; written by hand for
+  the 4 files downloaded before this. pmtiles.write now collects tiles in a temp file on disk
+  (was ~1 GB in memory for ETS2 names). Window tested on MaeLing with files redirected to the
+  scratchpad: check 23 MB, Stop leaves nothing, download + "You have" updated.
 

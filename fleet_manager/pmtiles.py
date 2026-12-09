@@ -11,11 +11,13 @@ Tile ids follow the spec: tiles of all lower zooms first, then a Hilbert curve o
 
 import bisect
 import gzip
-import io
 import json
 import math
+import shutil
 import struct
+import tempfile
 import urllib.request
+from pathlib import Path
 
 HEADER_LEN = 127
 UA = "ATS-ETS2-Fleet-Manager (offline map extract)"
@@ -211,52 +213,53 @@ def write(path, src, h, meta, found, bbox, maxzoom, progress=None, minzoom=0):
         else:
             cur = [off, off + ln, [(off, ln)]]
             chunks.append(cur)
-    data = io.BytesIO()
-    new_off = {}
-    total = sum(c[1] - c[0] for c in chunks)
-    done = 0
-    for a, b, items in chunks:
-        blob = src.get(h["data_off"] + a, b - a)
-        for off, ln in items:
-            new_off[(off, ln)] = data.tell()
-            data.write(blob[off - a:off - a + ln])
-        done += b - a
-        if progress:
-            progress(done, total)
-    tiles = data.getvalue()
+    with tempfile.TemporaryFile(dir=Path(path).parent) as data:   # on disk: these can be ~1 GB
+        new_off = {}
+        total = sum(c[1] - c[0] for c in chunks)
+        done = 0
+        for a, b, items in chunks:
+            blob = src.get(h["data_off"] + a, b - a)
+            for off, ln in items:
+                new_off[(off, ln)] = data.tell()
+                data.write(blob[off - a:off - a + ln])
+            done += b - a
+            if progress:
+                progress(done, total)
+        tiles_len = data.tell()
 
-    # directory: one entry per tile, runs merged where the next id has the same content
-    entries = []
-    for tid in sorted(found):
-        o = new_off[found[tid]]
-        ln = found[tid][1]
-        if entries and entries[-1][0] + entries[-1][3] == tid and entries[-1][1] == o:
-            e = entries[-1]
-            entries[-1] = (e[0], e[1], e[2], e[3] + 1)
-        else:
-            entries.append((tid, o, ln, 1))
-    root, leaves = _dirs(entries)
-    meta_c = meta if meta else gzip.compress(json.dumps({}).encode())
+        # directory: one entry per tile, runs merged where the next id has the same content
+        entries = []
+        for tid in sorted(found):
+            o = new_off[found[tid]]
+            ln = found[tid][1]
+            if entries and entries[-1][0] + entries[-1][3] == tid and entries[-1][1] == o:
+                e = entries[-1]
+                entries[-1] = (e[0], e[1], e[2], e[3] + 1)
+            else:
+                entries.append((tid, o, ln, 1))
+        root, leaves = _dirs(entries)
+        meta_c = meta if meta else gzip.compress(json.dumps({}).encode())
 
-    root_off = HEADER_LEN
-    meta_off = root_off + len(root)
-    leaf_off = meta_off + len(meta_c)
-    data_off = leaf_off + len(leaves)
-    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    head = bytearray(b"PMTiles\x03")
-    head += struct.pack("<11Q", root_off, len(root), meta_off, len(meta_c), leaf_off, len(leaves),
-                        data_off, len(tiles), len(found), len(entries), len(new_off))
-    head += bytes([1, 2, h["tcomp"], h["ttype"], minzoom, maxzoom])
-    head += struct.pack("<4i", *(round(v * 1e7) for v in bbox))
-    head += bytes([max(minzoom, min(maxzoom, 4))])
-    head += struct.pack("<2i", round(cx * 1e7), round(cy * 1e7))
-    assert len(head) == HEADER_LEN
-    with open(path, "wb") as fh:
-        fh.write(head)
-        fh.write(root)
-        fh.write(meta_c)
-        fh.write(leaves)
-        fh.write(tiles)
+        root_off = HEADER_LEN
+        meta_off = root_off + len(root)
+        leaf_off = meta_off + len(meta_c)
+        data_off = leaf_off + len(leaves)
+        cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+        head = bytearray(b"PMTiles\x03")
+        head += struct.pack("<11Q", root_off, len(root), meta_off, len(meta_c), leaf_off, len(leaves),
+                            data_off, tiles_len, len(found), len(entries), len(new_off))
+        head += bytes([1, 2, h["tcomp"], h["ttype"], minzoom, maxzoom])
+        head += struct.pack("<4i", *(round(v * 1e7) for v in bbox))
+        head += bytes([max(minzoom, min(maxzoom, 4))])
+        head += struct.pack("<2i", round(cx * 1e7), round(cy * 1e7))
+        assert len(head) == HEADER_LEN
+        with open(path, "wb") as fh:
+            fh.write(head)
+            fh.write(root)
+            fh.write(meta_c)
+            fh.write(leaves)
+            data.seek(0)
+            shutil.copyfileobj(data, fh, 4 << 20)
     return total
 
 

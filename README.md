@@ -388,32 +388,33 @@ Change parts on many vehicles at once.
   - The app shows the page from a small web server of its own on `127.0.0.1` (your PC only; it
     serves just the map page, its map code and the street maps, and stops when the app
     closes). Open the map with the button rather than the saved file: the street map needs it.
-  - **Downloading the offline street map**, once per game (run it again later for newer roads):
-
-    ```powershell
-    python tools\get_street_map.py ATS
-    ```
+  - **Downloading the offline street map:** Fleet tab, **Offline street map...** (for the
+    loaded save's game). Tick what you want, press **Check size**, then **Download**; a bar
+    shows the progress and **Stop** stops it (your old file is kept). It shows what you
+    already have. There are two parts:
+    - **Street map**: motorways, roads and towns of the game's whole region: about **240 MB for
+      ATS** and **470 MB for ETS2**. Zooming in further shows the same detail larger.
+    - **Street names around garage towns**: every street with its name, around each town
+      where you own a garage, from zoom 11 (names from about zoom 16). For this profile's
+      garage towns, or those of every profile of the game (their newest saves are read, never
+      changed). **Standard** covers 16 km around each town (10 towns = 23 MB, 124 = 228 MB,
+      237 = 916 MB); **Full** is sharper close up and covers 35 km, about 4x the size.
+      Download it again after buying garages in new towns: it replaces the old file, and
+      warns you if that would drop towns.
+    - Only your game's region of the OpenStreetMap world map is downloaded, into the `maps\`
+      folder. Downloading needs internet; using the street map afterwards doesn't.
+  - The same from PowerShell (the app's window is easier):
 
     ```powershell
     python tools\get_street_map.py ETS2
     ```
 
-    It downloads only the game's region of the OpenStreetMap world map and says the size first:
-    about **240 MB for ATS** and **470 MB for ETS2**, saved in the `maps\` folder. It shows
-    motorways, roads and towns; zooming in further shows the same detail larger. Add
-    `--zoom 10` for ETS2 if you want more detail (about 1.1 GB).
-  - **Street names, offline, around your garage towns:** the street map above shows roads but
-    no names. This adds every street with its name in a box about 35 km across around each
-    town where you own a garage, shown from zoom 11 (names from about zoom 16):
-
     ```powershell
     python tools\get_street_map.py ETS2 --detail --profile MaeLing
     ```
 
-    `--profile` picks one profile; without it, the garages of every profile of that game
-    count. The size is shown before downloading. As a guide: 10 towns = 110 MB; 124 ATS towns =
-    about 1.2 GB, or 228 MB with `--zoom 14 --km 8` (fewer zoom levels, a 16 km box).
-    Run it again after buying garages in new towns. Saved as `maps\<game>_detail.pmtiles`.
+    `--detail` gets the street names (every profile's garage towns unless `--profile`), `--full`
+    the bigger, sharper version, `--zoom 10` a more detailed street map (ETS2: about 1.1 GB).
   - Dots sit at the **real towns' positions**, so a few look a little off from the game's map
     (ETS2's map is squashed in places).
 - A vehicle you added **free** with this app shows **0 (added free)** under *Sells for*, as on the
@@ -543,7 +544,7 @@ All of these are stored next to the app:
 | `settings.json` | App settings, such as remembered choices on the tabs. |
 | `steam_names.json` | Mod names from the Steam Workshop. Only made if you tick that box. |
 | `cache\` | Cached mod file lists, which make the clash check fast, and the fleet map page. Safe to delete. |
-| `maps\` | Offline street maps for the fleet map, if you downloaded them (`tools\get_street_map.py`). Safe to delete. |
+| `maps\` | Offline street maps for the fleet map, if you downloaded them (Fleet tab, *Offline street map...*). Safe to delete. |
 
 ---
 

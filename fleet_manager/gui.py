@@ -2200,6 +2200,7 @@ class MainFrame(ttk.Frame):
                    command=lambda: tv.selection_remove(tv.selection())).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Export list to CSV...", command=self.fleet_export).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Open fleet map", command=self.fleet_map).pack(side="left", padx=(6, 0))
+        ttk.Button(row, text="Offline street map...", command=self.street_map_dialog).pack(side="left", padx=(6, 0))
         self.fleet_rows, self.fleet_for = None, None   # the rows and the save state they were built for
         self.fleet_sort, self.fleet_desc = None, False
         return f
@@ -2268,6 +2269,14 @@ class MainFrame(ttk.Frame):
             f"Damaged (Repair): {sum(1 for r in rows if r.repair)}, {money(g, sum(r.repair for r in rows))} "
             f"before any coinsurance   -   not like new (Total Restore): {len(worn)}, "
             f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"))
+
+    def street_map_dialog(self):
+        """The Offline street map window (one at a time; it stays open while it downloads)."""
+        dlg = getattr(self, "_street_dlg", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return
+        self._street_dlg = StreetMapDialog(self)
 
     def fleet_map(self):
         """Every garage on a map, in the browser (one page in the app's cache folder; works offline)."""
@@ -4048,6 +4057,226 @@ def mod_category(info):
     if g:
         return f"({mods.GROUP_TITLES.get(g, g).lower()}, tag)"
     return ", ".join(info.categories)
+
+
+class StreetMapDialog(tk.Toplevel):
+    """Download the fleet map's offline street maps (streetmaps.py): pick what, see the size,
+    then download with a progress bar. Stays open (not modal) while it downloads."""
+
+    BASE_MB = {"ATS": 240, "ETS2": 470}
+
+    def __init__(self, main):
+        super().__init__(main)
+        from . import streetmaps
+        self.sm = streetmaps
+        self.main, self.save, self.game = main, main.save, main.save.game
+        self.title(f"Offline street map - {self.game}")
+        self.transient(main)
+        self.resizable(False, False)
+        self.plans, self.busy, self.stop, self.closing = None, False, False, False
+        self.note, self.prog = "", (0, 1)
+        f = ttk.Frame(self, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Offline street map for the fleet map", style="Head.TLabel").pack(anchor="w")
+        ttk.Label(f, wraplength=int(580 * S), justify="left", foreground="#555", text=(
+            "With these downloaded, the fleet map's Street map works without internet: roads and towns "
+            "everywhere, and every street with its name around your garage towns. They come from "
+            "OpenStreetMap (via Protomaps' daily world map) - only your game's region is downloaded. "
+            "Without them, Street map uses OpenStreetMap online.")).pack(anchor="w", pady=(2, 8))
+        hv = ttk.Frame(f)
+        hv.pack(anchor="w")
+        ttk.Label(hv, text="You have:").pack(side="left", anchor="n", padx=(0, 8))
+        self.have = ttk.Label(hv, justify="left")
+        self.have.pack(side="left")
+        box = ttk.LabelFrame(f, text="Download", padding=8)
+        box.pack(fill="x", pady=8)
+        self.want_base = tk.BooleanVar(value=streetmaps.installed(self.game) is None)
+        self.want_detail = tk.BooleanVar(value=True)
+        region = "the western and central US" if self.game == "ATS" else "all of Europe"
+        ttk.Checkbutton(box, variable=self.want_base, command=self.changed, text=(
+            f"Street map: roads and towns of {region} (about {self.BASE_MB[self.game]} MB)")).pack(anchor="w")
+        ttk.Checkbutton(box, variable=self.want_detail, command=self.changed,
+                        text="Street names around garage towns:").pack(anchor="w", pady=(6, 0))
+        sub = ttk.Frame(box, padding=(22, 2, 0, 0))
+        sub.pack(anchor="w")
+        prof = storage.profile_name_of(self.save.slot_dir) or "this save"
+        self.whose = tk.StringVar(value="this")
+        for text, val in ((f"{prof}'s garage towns ({len(streetmaps.towns_of(self.save))})", "this"),
+                          ("the garage towns of every profile of this game (their newest saves are read)", "all")):
+            ttk.Radiobutton(sub, text=text, value=val, variable=self.whose, command=self.changed).pack(anchor="w")
+        self.level = tk.StringVar(value="standard")
+        for text, val in (("Standard: every street and its name, 16 km around each town", "standard"),
+                          ("Full: sharper when zoomed right in, 35 km around each town (about 4x bigger)", "full")):
+            ttk.Radiobutton(sub, text=text, value=val, variable=self.level, command=self.changed).pack(
+                anchor="w", pady=(4 if val == "standard" else 0, 0))
+        self.msg = ttk.Label(f, justify="left", wraplength=int(580 * S))
+        self.msg.pack(anchor="w", fill="x")
+        self.bar = ttk.Progressbar(f, mode="determinate", maximum=1000)
+        self.bar.pack(fill="x", pady=6)
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        self.close_btn = ttk.Button(row, text="Close", command=self.close)
+        self.close_btn.pack(side="right")
+        self.go_btn = ttk.Button(row, text="Download", command=self.download, state="disabled")
+        self.go_btn.pack(side="right", padx=8)
+        self.check_btn = ttk.Button(row, text="Check size", command=self.check)
+        self.check_btn.pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.show_have()
+        self.changed()
+
+    @staticmethod
+    def mb(n):
+        return f"{n / 1e6:,.0f} MB"
+
+    def show_have(self):
+        base, det = self.sm.installed(self.game), self.sm.installed(self.game, detail=True)
+        lines = ["Street map: " + (f"downloaded {base['downloaded']}, {self.mb(base['bytes'])}" if base
+                                   else "not downloaded")]
+        if det:
+            towns = f", {len(det['towns'])} towns" if det.get("towns") else ""
+            lines.append(f"Street names: downloaded {det['downloaded']}, {self.mb(det['bytes'])}{towns}")
+        else:
+            lines.append("Street names: not downloaded")
+        self.have.configure(text="\n".join(lines))
+
+    def changed(self):
+        self.plans = None
+        self.go_btn.configure(state="disabled")
+        if not self.busy:
+            self.msg.configure(text="Press Check size to see how big the download is (nothing is downloaded yet).")
+            self.bar.configure(value=0)
+
+    def run(self, work, done):
+        """work() on a thread; done(result, error) back on the window's thread; self.note and
+        self.prog shown meanwhile."""
+        self.busy = True
+        result = {}
+
+        def body():
+            try:
+                result["value"] = work()
+            except BaseException as e:      # shown in the window, never lost
+                result["error"] = e
+
+        def poll():
+            if thread.is_alive():
+                if self.note:
+                    self.msg.configure(text=self.note)
+                done_b, total = self.prog
+                self.bar.configure(value=1000 * done_b / max(total, 1))
+                self.after(200, poll)
+                return
+            self.busy = False
+            for b in (self.check_btn, self.close_btn):
+                b.configure(state="normal")
+            if self.closing:
+                self.destroy()
+                return
+            done(result.get("value"), result.get("error"))
+
+        thread = threading.Thread(target=body, daemon=True)
+        thread.start()
+        self.after(200, poll)
+
+    def check(self):
+        if not (self.want_base.get() or self.want_detail.get()):
+            self.msg.configure(text="Tick what to download first.")
+            return
+        self.check_btn.configure(state="disabled")
+        self.go_btn.configure(state="disabled")
+        self.note, self.prog = "Reading the map index (a few seconds to a minute)...", (0, 1)
+        base, detail, whose, level = self.want_base.get(), self.want_detail.get(), self.whose.get(), self.level.get()
+
+        def work():
+            url = self.sm.latest_build()
+            plans = []
+            if base:
+                self.note = "Reading the map index for the street map..."
+                plans.append(self.sm.plan_base(self.game, url=url))
+            if detail:
+                if whose == "this":
+                    towns = self.sm.towns_of(self.save)
+                else:
+                    towns = self.sm.towns_all_profiles(self.game, progress=lambda s: setattr(self, "note", s))
+                if not towns:
+                    raise ValueError("no owned garages found, so there are no garage towns to get street names for")
+                self.note = f"Reading the map index for {len(towns)} garage towns..."
+                plans.append(self.sm.plan_detail(self.game, towns, level, url=url))
+            return plans
+
+        def done(plans, err):
+            if err:
+                self.msg.configure(text=f"Couldn't check: {getattr(err, 'reason', err)}\n"
+                                        "(The download needs internet; the street map itself won't.)")
+                return
+            self.plans = plans
+            parts = []
+            for p in plans:
+                parts.append(f"Street names: {self.mb(p.size)} for {len(p.towns)} towns" if p.detail
+                             else f"Street map: {self.mb(p.size)}")
+            text = "   ".join(parts) + f"\nTotal: {self.mb(sum(p.size for p in plans))}."
+            old = self.sm.installed(self.game, detail=True)
+            new = next((p for p in plans if p.detail), None)
+            if new and old and old.get("towns"):
+                lost = set(old["towns"]) - set(new.towns)
+                if lost:
+                    text += (f"\nThis replaces your street names file, which also covers {len(lost)} town(s) "
+                             f"this one won't (e.g. {', '.join(sorted(lost)[:4])}). Pick 'every profile' to keep them.")
+            elif new and old:
+                text += "\nThis replaces the street names file you have (it may cover other towns too)."
+            self.msg.configure(text=text)
+            self.go_btn.configure(state="normal")
+
+        self.run(work, done)
+
+    def download(self):
+        plans = self.plans
+        if not plans:
+            return
+        for b in (self.check_btn, self.go_btn):
+            b.configure(state="disabled")
+        self.stop = False
+        self.close_btn.configure(text="Stop")
+        total = sum(p.size for p in plans)
+        self.prog = (0, total)
+        self.note = f"Downloading... 0 of {self.mb(total)}"
+
+        def work():
+            base = 0
+            for p in plans:
+                def progress(d, t, base=base):
+                    self.prog = (base + d, total)
+                    self.note = f"Downloading... {self.mb(base + d)} of {self.mb(total)}"
+                self.sm.download(p, progress=progress, cancel=lambda: self.stop)
+                base += p.size
+
+        def done(_, err):
+            self.close_btn.configure(text="Close")
+            self.plans = None
+            self.show_have()
+            if isinstance(err, self.sm.Cancelled):
+                self.msg.configure(text="Stopped. A file not finished was not saved; your old one is kept.")
+                self.bar.configure(value=0)
+            elif err:
+                self.msg.configure(text=f"The download failed: {getattr(err, 'reason', err)}\n"
+                                        "Files not finished were not saved. Try again later.")
+            else:
+                self.bar.configure(value=1000)
+                self.msg.configure(text="Done. Open the fleet map again (Open fleet map) to use it.")
+
+        self.run(work, done)
+
+    def close(self):
+        if self.busy:
+            if self.close_btn.cget("text") == "Stop":
+                self.stop = True
+                self.note = "Stopping..."
+                return
+            self.closing = True        # still checking: close when that's done
+            self.note = "Closing when the check is done..."
+            return
+        self.destroy()
 
 
 class PickDialog(tk.Toplevel):

@@ -3,6 +3,7 @@
     python tests\\test_core.py
 """
 
+import gzip
 import shutil
 from collections import Counter
 import sys
@@ -449,6 +450,37 @@ def test_fleet_overview(work):
     check(pmtiles.parse_dir(pmtiles.build_dir(ents)) == ents, "street map: directories read back as written")
     z11 = pmtiles.wanted_ids((4.0, 49.2, 4.1, 49.3), 12, minzoom=11)
     check(z11 and min(z11) >= (4 ** 11 - 1) // 3, "street detail: only the zooms asked for")
+    # downloading (streetmaps.py) with a fake source: written, read back, and a stop leaves nothing
+    from fleet_manager import streetmaps
+    towns = streetmaps.towns_of(s)
+    check(len(towns) == len(d["garages"]), "street names: one town per owned garage town")
+    blob = bytes(range(256)) * 40
+
+    class Src:
+        def get(self, off, ln):
+            return blob[off:off + ln]
+    found = {pmtiles.zxy_to_id(3, x, 2): (x * 1000, 900) for x in range(5)}
+    plan = streetmaps.Plan("ETS2", True, "test.pmtiles", Src(), {"data_off": 0, "tcomp": 2, "ttype": 1}, b"",
+                           found, (0, 40, 10, 50), 3, 3, ["Kiel", "Reims"], 8)
+    orig = fleetmap.street_map_file
+    fleetmap.street_map_file = lambda game, detail=False: Path(work) / "maps" / orig(game, detail).name
+    try:
+        try:
+            streetmaps.download(plan, cancel=lambda: True)
+            stopped = False
+        except streetmaps.Cancelled:
+            stopped = True
+        check(stopped and not list((Path(work) / "maps").glob("*")), "street map download: a stop leaves no file")
+        out = streetmaps.download(plan)
+        raw = out.read_bytes()
+        h = pmtiles.read_header(raw)
+        ents = pmtiles.parse_dir(gzip.decompress(raw[h["root_off"]:h["root_off"] + h["root_len"]]))
+        _, off, ln, _ = next(e for e in ents if e[0] == pmtiles.zxy_to_id(3, 2, 2))
+        info = streetmaps.installed("ETS2", detail=True)
+        check(raw[h["data_off"] + off:h["data_off"] + off + ln] == blob[2000:2900] and info["towns"] == ["Kiel", "Reims"]
+              and streetmaps.installed("ATS") is None, "street map download: tiles read back, what's installed known")
+    finally:
+        fleetmap.street_map_file = orig
 
 
 def test_purchase_record(work):
