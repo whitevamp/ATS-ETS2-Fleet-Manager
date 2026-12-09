@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import bank, fleet, ledger, mods, storage, unlocks
+from . import bank, career, fleet, ledger, mods, storage, unlocks
 from .savegame import LARGE_SLOTS, SaveGame
 
 APP = "ATS/ETS2 Fleet Manager"
@@ -529,6 +529,7 @@ class MainFrame(ttk.Frame):
         nb.add(self.build_fleet_tab(nb), text="  Fleet  ")
         nb.add(self.build_motor_tab(nb), text="  Cars & buses  ")
         nb.add(self.build_driver_tab(nb), text="  Drivers  ")
+        nb.add(self.build_career_tab(nb), text="  Career  ")
         nb.add(self.build_unlock_tab(nb), text="  Unlocks  ")
         nb.add(self.build_mods_tab(nb), text="  Mods  ")
         # the mod list is read the first time the tab is opened (a second or two)
@@ -3533,6 +3534,254 @@ class MainFrame(ttk.Frame):
         self.bank_btn.pack(anchor="w", pady=8)
         return f
 
+    # ------------------------------------------------------------ career
+    def build_career_tab(self, nb):
+        """Your own money, level and skills (the economy unit), and three quick fixes."""
+        f = ttk.Frame(nb, padding=10)
+        ttk.Label(f, wraplength=int(760 * S), justify="left", text=(
+            "Your own career: what the game shows on your profile and skills screen. Change the "
+            "values, press Apply, then Write save. These changes are the same in Free and Charge "
+            "mode.")).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        left = ttk.LabelFrame(f, text="Money and level", padding=8)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
+        right = ttk.Frame(f)
+        right.grid(row=1, column=1, sticky="nsew")
+
+        self.c_money, self.c_xp, self.c_level = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.c_bus_xp, self.c_bus_level = tk.StringVar(), tk.StringVar()
+
+        def money_row(parent, r, text, var):
+            ttk.Label(parent, text=text).grid(row=r, column=0, sticky="w", pady=2)
+            ttk.Entry(parent, textvariable=var, width=18).grid(row=r, column=1, sticky="w", pady=2)
+
+        def level_rows(parent, r, xp_var, lv_var, kind):
+            """XP field and a level spin box that keep each other in step."""
+            ttk.Label(parent, text="Level").grid(row=r, column=0, sticky="w", pady=2)
+            sp = ttk.Spinbox(parent, from_=0, to=100000, width=8, textvariable=lv_var,
+                             command=lambda: self.career_level_changed(kind))
+            sp.grid(row=r, column=1, sticky="w", pady=2)
+            sp.bind("<KeyRelease>", lambda e: self.career_level_changed(kind))
+            ttk.Label(parent, text="Experience (XP)").grid(row=r + 1, column=0, sticky="w", pady=2)
+            en = ttk.Entry(parent, textvariable=xp_var, width=18)
+            en.grid(row=r + 1, column=1, sticky="w", pady=2)
+            en.bind("<KeyRelease>", lambda e: self.career_xp_changed(kind))
+            lbl = ttk.Label(parent, foreground="#666")
+            lbl.grid(row=r + 2, column=0, columnspan=3, sticky="w")
+            return lbl
+
+        money_row(left, 0, "Bank balance", self.c_money)
+        self.c_level_lbl = level_rows(left, 1, self.c_xp, self.c_level, "truck")
+
+        ttk.Label(left, text="Skills", style="Head.TLabel").grid(row=4, column=0, sticky="w", pady=(10, 2))
+        self.c_skill = {}
+        for i, (field, name) in enumerate(career.TRUCK_SKILLS):
+            ttk.Label(left, text=name).grid(row=5 + i, column=0, sticky="w")
+            v = self.c_skill[field] = tk.StringVar()
+            ttk.Spinbox(left, from_=0, to=career.TRUCK_MAX, width=4, textvariable=v,
+                        command=self.career_points).grid(row=5 + i, column=1, sticky="w", pady=1)
+        ttk.Label(left, text="Hazardous Cargo (ADR classes)").grid(row=10, column=0, sticky="nw", pady=(4, 0))
+        adr = ttk.Frame(left)
+        adr.grid(row=10, column=1, columnspan=2, sticky="w", pady=(4, 0))
+        self.c_adr = []
+        for i, (num, name) in enumerate(career.ADR_CLASSES):
+            v = tk.BooleanVar()
+            self.c_adr.append(v)
+            ttk.Checkbutton(adr, text=f"{num} - {name}", variable=v, command=self.career_points
+                            ).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
+        self.c_points_lbl = ttk.Label(left, foreground="#666")
+        self.c_points_lbl.grid(row=11, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        row = ttk.Frame(left)
+        row.grid(row=12, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Button(row, text="All skills to max", command=self.career_max_skills).pack(side="left")
+        ttk.Button(row, text="Undo edits", command=self.fill_career).pack(side="left", padx=6)
+
+        area = ttk.Frame(right)       # the coach box, or a note when the save has no coaches
+        area.pack(fill="x")
+        self.c_coach_box = box = ttk.LabelFrame(area, text="Coaches DLC", padding=8)
+        self.c_bus_level_lbl = level_rows(box, 0, self.c_bus_xp, self.c_bus_level, "bus")
+        self.c_coach = {}
+        for i, (field, name) in enumerate(career.COACH_SKILLS):
+            ttk.Label(box, text=name).grid(row=3 + i, column=0, sticky="w")
+            v = self.c_coach[field] = tk.StringVar()
+            ttk.Spinbox(box, from_=0, to=career.COACH_MAX, width=4, textvariable=v
+                        ).grid(row=3 + i, column=1, sticky="w", pady=1)
+        self.c_coach_none = ttk.Label(area, foreground="#666", wraplength=int(380 * S), justify="left")
+
+        ttk.Button(f, text="Apply", style="Big.TButton", command=self.career_apply
+                   ).grid(row=2, column=0, sticky="w", pady=10)
+
+        fx = ttk.LabelFrame(right, text="Quick fixes", padding=8)
+        fx.pack(fill="x", pady=(10, 0))
+        self.c_fix = {}
+        for key, text, cmd in (("loans", "Pay off all loans", self.career_pay_loans),
+                               ("fuel", "Refuel all your vehicles", self.career_refuel),
+                               ("cargo", "Clear cargo damage", self.career_clear_cargo)):
+            r = ttk.Frame(fx)
+            r.pack(fill="x", pady=2)
+            b = ttk.Button(r, text=text, width=26, command=cmd)
+            b.pack(side="left")
+            lbl = ttk.Label(r, foreground="#666")
+            lbl.pack(side="left", padx=8)
+            self.c_fix[key] = (b, lbl)
+        ttk.Label(fx, foreground="#666", wraplength=int(300 * S), justify="left", text=(
+            "Loans: in Charge mode what is still owed comes off your bank balance. Fuel and cargo "
+            "are free in both modes.")).pack(anchor="w", pady=(4, 0))
+        return f
+
+    def _career_num(self, var, what, top=10 ** 15):
+        """The whole number typed in a field ('1,000,000' is fine); ValueError names the field."""
+        text = var.get().replace(",", "").replace(" ", "").replace("_", "")
+        try:
+            v = int(text)
+        except ValueError:
+            raise ValueError(f"{what}: '{var.get()}' is not a whole number") from None
+        if not 0 <= v <= top:
+            raise ValueError(f"{what}: must be 0 to {top:,}")
+        return v
+
+    def _career_vars(self, kind):
+        return ((self.c_xp, self.c_level, self.c_level_lbl) if kind == "truck"
+                else (self.c_bus_xp, self.c_bus_level, self.c_bus_level_lbl))
+
+    def career_level_text(self, kind, xp):
+        t = career.level_table(self.save.game, kind)
+        if not t:
+            return ""
+        lv, into, need = career.level_of(xp, t)
+        return f"Level {lv} - {career.rank_name(lv, t)}   ({into:,} of {need:,} XP to level {lv + 1})"
+
+    def career_level_changed(self, kind):
+        xp_var, lv_var, lbl = self._career_vars(kind)
+        t = career.level_table(self.save.game, kind)
+        try:
+            lv = self._career_num(lv_var, "Level", 100000)
+        except ValueError:
+            return
+        xp_var.set(f"{career.xp_for_level(lv, t):,}")
+        lbl.configure(text=self.career_level_text(kind, career.xp_for_level(lv, t)))
+
+    def career_xp_changed(self, kind):
+        xp_var, lv_var, lbl = self._career_vars(kind)
+        try:
+            xp = self._career_num(xp_var, "XP", 2 * 10 ** 9)
+        except ValueError:
+            lbl.configure(text="(type a whole number)")
+            return
+        t = career.level_table(self.save.game, kind)
+        lv_var.set(str(career.level_of(xp, t)[0]))
+        lbl.configure(text=self.career_level_text(kind, xp))
+
+    def career_points(self):
+        n = sum(int(v.get() or 0) if v.get().isdigit() else 0 for v in self.c_skill.values())
+        n += sum(v.get() for v in self.c_adr)
+        try:
+            lv = int(self.c_level.get())
+        except ValueError:
+            lv = 0
+        self.c_points_lbl.configure(text=f"Skill points in use: {n} of the 36 the skills can take "
+                                         f"(the game gives one per level; level {lv}).")
+
+    def career_max_skills(self):
+        for v in self.c_skill.values():
+            v.set(str(career.TRUCK_MAX))
+        for v in self.c_adr:
+            v.set(True)
+        if career.has_coach(self.save):
+            for v in self.c_coach.values():
+                v.set(str(career.COACH_MAX))
+        self.career_points()
+
+    def fill_career(self):
+        """Show the save's values (also: Undo edits)."""
+        s = self.save
+        c = career.career(s)
+        self.c_money.set(f"{c['money']:,}")
+        self.c_xp.set(f"{c['xp']:,}")
+        self.career_xp_changed("truck")
+        for field, v in c["skills"].items():
+            self.c_skill[field].set(str(v))
+        for i, v in enumerate(self.c_adr):
+            v.set(bool(c["adr"] >> i & 1))
+        coach = c["bus_xp"] is not None
+        if coach:
+            self.c_bus_xp.set(f"{c['bus_xp']:,}")
+            self.career_xp_changed("bus")
+            for field, v in c["coach"].items():
+                self.c_coach[field].set(str(v))
+            self.c_coach_none.pack_forget()
+            self.c_coach_box.pack(fill="x")
+        else:
+            self.c_coach_box.pack_forget()
+            self.c_coach_none.configure(text=(
+                "Coach level and skills: ETS2 only, in saves from game 1.62 on (Coaches DLC)."))
+            self.c_coach_none.pack(anchor="w")
+        self.career_points()
+        g = s.game
+        owed = bank.owed(s)
+        n_loans = len(s.bank.get_array("loans"))
+        self._career_fix("loans", f"{n_loans} loan(s), {money(g, owed)} still owed" if n_loans else "No loans")
+        n = len(career.needs_fuel(s))
+        self._career_fix("fuel", f"{n} vehicle(s) not full" if n else "All tanks full")
+        n = len(career.damaged_cargo(s))
+        self._career_fix("cargo", f"{n} trailer(s) with damaged cargo" if n else "No cargo damage")
+
+    def _career_fix(self, key, text):
+        b, lbl = self.c_fix[key]
+        done = text.startswith(("No ", "All "))
+        lbl.configure(text=text, foreground="#1a7f37" if done else "#666")
+        b.state(["disabled"] if done else ["!disabled"])
+
+    def career_apply(self):
+        s = self.save
+        try:
+            new = {"money": self._career_num(self.c_money, "Bank balance"),
+                   "xp": self._career_num(self.c_xp, "XP", 2 * 10 ** 9),
+                   "skills": {f: self._career_num(v, n, career.TRUCK_MAX)
+                              for (f, n), v in zip(career.TRUCK_SKILLS, self.c_skill.values())},
+                   "adr": sum(1 << i for i, v in enumerate(self.c_adr) if v.get())}
+            if career.has_coach(s):
+                new["bus_xp"] = self._career_num(self.c_bus_xp, "Coach XP", 2 * 10 ** 9)
+                new["coach"] = {f: self._career_num(v, n, career.COACH_MAX)
+                                for (f, n), v in zip(career.COACH_SKILLS, self.c_coach.values())}
+        except ValueError as e:
+            messagebox.showwarning(APP, str(e))
+            return
+        changes = career.apply(s, new)
+        if not changes:
+            messagebox.showinfo(APP, "Nothing changed.")
+            return
+        self.state["changes"].append("career: " + ", ".join(changes))
+        self.refresh_all()
+        messagebox.showinfo(APP, "Changed:\n  " + "\n  ".join(changes) + "\n\nPress Write save to keep it.")
+
+    def career_pay_loans(self):
+        s, charge = self.save, self.charge.get()
+        owed = bank.owed(s)
+        how = (f"{money(s.game, owed)} comes off your bank balance (Charge mode)." if charge
+               else "Free mode: the loans are removed and your bank balance stays as it is.")
+        if not messagebox.askyesno(APP, f"Pay off all loans?\n\n{how}"):
+            return
+        try:
+            n, owed = career.pay_off_loans(s, charge)
+        except ValueError as e:
+            messagebox.showwarning(APP, f"Can't pay off the loans: {e}.")
+            return
+        self.state["changes"].append(f"{n} loan(s) paid off" + (f" ({money(s.game, owed)})" if charge else ""))
+        self.refresh_all()
+        messagebox.showinfo(APP, f"{n} loan(s) paid off.\n\nPress Write save to keep it.")
+
+    def career_refuel(self):
+        n = career.refuel(self.save)
+        self.state["changes"].append(f"{n} vehicle(s) refuelled")
+        self.refresh_all()
+        messagebox.showinfo(APP, f"Filled the tanks of {n} vehicle(s).\n\nPress Write save to keep it.")
+
+    def career_clear_cargo(self):
+        n = career.clear_cargo_damage(self.save)
+        self.state["changes"].append(f"cargo damage cleared on {n} trailer(s)")
+        self.refresh_all()
+        messagebox.showinfo(APP, f"Cleared the cargo damage on {n} trailer(s).\n\nPress Write save to keep it.")
+
     # ------------------------------------------------------------ planning
     def _int(self, var, default):
         try:
@@ -4015,6 +4264,7 @@ class MainFrame(ttk.Frame):
                                       f"   |   owed {money(s.game, bank.owed(s))}") if done else "Bank: locked",
                                 foreground="#1a7f37" if done else "")
         self.bank_btn.state(["disabled"] if done else ["!disabled"])
+        self.fill_career()
         self.fill_templates(self.truck_tv, "truck")
         self.fill_templates(self.trailer_tv, "trailer")
         for kind, tv in self.sell_tvs.items():

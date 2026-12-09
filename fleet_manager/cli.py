@@ -6,7 +6,7 @@ from pathlib import Path
 
 from collections import Counter
 
-from . import bank, fleet, mods, storage, unlocks
+from . import bank, career, fleet, mods, storage, unlocks
 from .savegame import SaveGame
 
 APP = "ATS/ETS2 Fleet Manager"
@@ -839,6 +839,115 @@ def open_bank(save, state):
     print(f"  Bank screen unlocked, loan limit {money(save, bank.loan_limit(save))}. Use W to write the save.")
 
 
+def career_menu(save, state):
+    """[P] Your own money, level, skills, ADR classes, coach level and skills; quick fixes."""
+    def lvl(kind, xp):
+        t = career.level_table(save.game, kind)
+        if not t:
+            return f"XP {xp:,}"
+        lv, into, need = career.level_of(xp, t)
+        return f"level {lv} - {career.rank_name(lv, t)} (XP {xp:,}; {into:,} of {need:,} to the next)"
+
+    def number(prompt, cur, top):
+        s = ask(prompt, f"{cur:,}").replace(",", "").replace(" ", "")
+        try:
+            v = int(s)
+            if 0 <= v <= top:
+                return v
+        except ValueError:
+            pass
+        print(f"  Please enter a whole number from 0 to {top:,}.")
+        return None
+
+    def done(changes):
+        if changes:
+            state["changes"].append("career: " + ", ".join(changes))
+            print("  Done (in memory): " + ", ".join(changes) + ". Use W to write the save.")
+        else:
+            print("  Nothing changed.")
+
+    while True:
+        c = career.career(save)
+        print(f"\n  Career   Bank {money(save, c['money'])}   {lvl('truck', c['xp'])}")
+        print("  Skills: " + ", ".join(f"{n} {c['skills'][f]}" for f, n in career.TRUCK_SKILLS))
+        adr = [str(num) for i, (num, _) in enumerate(career.ADR_CLASSES) if c["adr"] >> i & 1]
+        print(f"  ADR classes: {', '.join(adr) if adr else 'none'}   (skill points in use: "
+              f"{career.points_used(c)}; the game gives one per level)")
+        if c["bus_xp"] is not None:
+            print(f"  Coach {lvl('bus', c['bus_xp'])}")
+            print("  Coach skills: " + ", ".join(f"{n} {c['coach'][f]}" for f, n in career.COACH_SKILLS))
+        n_loans = len(save.bank.get_array("loans"))
+        print(f"  Loans: {n_loans} ({money(save, bank.owed(save))} owed)   Tanks not full: "
+              f"{len(career.needs_fuel(save))}   Trailers with cargo damage: {len(career.damaged_cargo(save))}")
+        coach = "   [7] Coach level   [8] Coach skills" if c["bus_xp"] is not None else ""
+        print(f"[1] Bank balance   [2] Level   [3] XP   [4] Skills   [5] ADR classes   [6] All skills to max{coach}\n"
+              "[L] Pay off loans   [F] Refuel your vehicles   [D] Clear cargo damage   [Enter] Back")
+        k = ask("Choose").lower()
+        if not k:
+            return
+        if k == "1":
+            v = number("Bank balance", c["money"], 10 ** 15)
+            if v is not None:
+                done(career.apply(save, {"money": v}))
+        elif k in ("2", "7") and (k == "2" or c["bus_xp"] is not None):
+            kind, key = ("truck", "xp") if k == "2" else ("bus", "bus_xp")
+            t = career.level_table(save.game, kind)
+            v = number("Level", career.level_of(c[key], t)[0], 100000)
+            if v is not None:
+                done(career.apply(save, {key: career.xp_for_level(v, t)}))
+        elif k == "3":
+            v = number("XP", c["xp"], 2 * 10 ** 9)
+            if v is not None:
+                done(career.apply(save, {"xp": v}))
+        elif k == "4":
+            new = {}
+            for f, n in career.TRUCK_SKILLS:
+                new[f] = ask_int(f"  {n} (0-{career.TRUCK_MAX})", 0, career.TRUCK_MAX, c["skills"][f])
+            done(career.apply(save, {"skills": new}))
+        elif k == "5":
+            for i, (num, name) in enumerate(career.ADR_CLASSES):
+                print(f"  {num}. {name}{'  (have)' if c['adr'] >> i & 1 else ''}")
+            s = ask("Classes to have, e.g. 1 2 3 4 6 8 (all), or 0 for none", " ".join(adr) or "0")
+            nums = [x for x in s.replace(",", " ").split() if x != "0"]
+            idx = {str(num): i for i, (num, _) in enumerate(career.ADR_CLASSES)}
+            if any(x not in idx for x in nums):
+                print("  Use the class numbers 1 2 3 4 6 8.")
+                continue
+            done(career.apply(save, {"adr": sum(1 << idx[x] for x in nums)}))
+        elif k == "6":
+            new = {"skills": {f: career.TRUCK_MAX for f, _ in career.TRUCK_SKILLS}, "adr": career.ADR_ALL}
+            if c["bus_xp"] is not None:
+                new["coach"] = {f: career.COACH_MAX for f, _ in career.COACH_SKILLS}
+            done(career.apply(save, new))
+        elif k == "8" and c["bus_xp"] is not None:
+            new = {f: ask_int(f"  {n} (0-{career.COACH_MAX})", 0, career.COACH_MAX, c["coach"][f])
+                   for f, n in career.COACH_SKILLS}
+            done(career.apply(save, {"coach": new}))
+        elif k == "l":
+            if not save.bank.get_array("loans"):
+                print("  No loans.")
+                continue
+            charge = state.get("charge", False)
+            print(f"  {money(save, bank.owed(save))} still owed. " + (
+                "Charge mode: it comes off your bank balance." if charge
+                else "Free mode: the loans are removed, your bank balance stays."))
+            if ask_yes("Pay off all loans?", True):
+                try:
+                    n, owed = career.pay_off_loans(save, charge)
+                except ValueError as e:
+                    print(f"  Can't: {e}.")
+                    continue
+                done([f"{n} loan(s) paid off" + (f" ({money(save, owed)})" if charge else "")])
+        elif k == "f":
+            n = career.refuel(save)
+            done([f"{n} vehicle(s) refuelled"] if n else [])
+        elif k == "d":
+            n = career.clear_cargo_damage(save)
+            done([f"cargo damage cleared on {n} trailer(s)"] if n else [])
+        else:
+            print("  Unknown choice.")
+
+
 def show_mods(save):
     prof = mods.profile_dir(save)
     if not prof:
@@ -1013,7 +1122,7 @@ def main(argv=None):
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
               f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [G] Fleet map   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
-              f"[A] Unlock agencies   "
+              f"[P] Career (money, level, skills)   [A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
         if c == "m":
@@ -1049,6 +1158,8 @@ def main(argv=None):
             motors_menu(save, state)
         elif c == "o":
             show_mods(save)
+        elif c == "p":
+            career_menu(save, state)
         elif c == "b":
             open_bank(save, state)
         elif c == "3":

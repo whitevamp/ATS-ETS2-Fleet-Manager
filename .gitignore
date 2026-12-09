@@ -28,3 +28,6 @@ desktop.ini
 .claude/
 # Offline street maps for the fleet map (hundreds of MB; tools/get_street_map.py makes them)
 maps/
+
+# Other people's save editors, kept locally for reference only
+to_look_at/

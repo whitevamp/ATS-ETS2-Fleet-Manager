@@ -8,6 +8,7 @@ own part definitions carry the price:  /def/vehicle/.../<part>.sii  ->  price: 6
     python tools\\build_price_table.py ETS2 D:\\my_extracted_ets2
     python tools\\build_price_table.py --compat-only     (only the parts map, compat_<game>.json.gz)
     python tools\\build_price_table.py --hookups-only    (only hookups_<game>.json.gz, from the game)
+    python tools\\build_price_table.py --levels-only     (only the XP-per-level tables, into parts_info)
 
 Writes fleet_manager/data/parts_<game>.json.gz : {"/def/vehicle/...sii": price, ...}
 and parts_info_<game>.json.gz : details the game shows for a truck (engine power/torque lines,
@@ -133,6 +134,39 @@ def read_driver_names(game):
                 text = fs.read(path).decode("utf-8-sig", "replace")
                 return {str(int(n)): v for n, v in DRIVER_NAME.findall(text)}
     return {}
+
+
+LEVEL_XP = re.compile(r"^\s*level_xp\[(\d+)\]\s*:\s*(\d+)", re.M)
+LEVEL_NAME = re.compile(r'^\s*level_names\[\]\s*:\s*"(\d+)\|@@(\w+)@@"', re.M)
+
+
+def read_levels(src, loc):
+    """The XP each level needs and the rank names, for trucks and (ETS2) coaches:
+    {"truck": {"xp": [200, 500, ...], "names": [[0, "Newbie"], ...]}, "bus": {...}}.
+    From def/economy_data_xp.sii and def/bus_economy_data_xp.sii; levels past the table need
+    the last entry's XP each."""
+    out = {}
+    for kind, name in (("truck", "economy_data_xp.sii"), ("bus", "bus_economy_data_xp.sii")):
+        f = src / "def" / name
+        if not f.is_file():
+            continue
+        text = f.read_text(encoding="utf-8-sig", errors="replace")
+        xp = [int(v) for _, v in sorted(((int(i), v) for i, v in LEVEL_XP.findall(text)))]
+        names = [[int(lv), loc.get(key, key)] for lv, key in LEVEL_NAME.findall(text)]
+        if xp:
+            out[kind] = {"xp": xp, "names": names}
+    return out
+
+
+def build_levels(game, src):
+    """--levels-only: put the level tables into the existing parts_info_<game>.json.gz."""
+    f = OUT / f"parts_info_{game.lower()}.json.gz"
+    with gzip.open(f, "rt", encoding="utf-8") as fh:
+        info = json.load(fh)
+    info["_levels"] = read_levels(src, read_locale(game))
+    with gzip.open(f, "wt", encoding="utf-8") as fh:
+        json.dump(info, fh, separators=(",", ":"), sort_keys=True)
+    print(f"  {game}: levels " + ", ".join(f"{k} {len(v['xp'])}" for k, v in info["_levels"].items()))
 
 
 def read_agencies(game):
@@ -453,6 +487,7 @@ def build(game, src):
     info["_locale"] = {k: loc[k] for k in sorted(used) if k in loc}
     info["_cities"] = read_cities(src, loc)
     info["_drivers"] = read_driver_names(game)
+    info["_levels"] = read_levels(src, loc)
     agencies = read_agencies(game)
     if agencies is None:  # keep the list from the last build
         from fleet_manager.savegame import part_info
@@ -477,9 +512,10 @@ def build(game, src):
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a not in ("--compat-only", "--hookups-only")]
+    args = [a for a in sys.argv[1:] if a not in ("--compat-only", "--hookups-only", "--levels-only")]
     step = (build_compat if "--compat-only" in sys.argv else
-            build_hookups if "--hookups-only" in sys.argv else build)
+            build_hookups if "--hookups-only" in sys.argv else
+            build_levels if "--levels-only" in sys.argv else build)
     if len(args) == 2:
         step(args[0].upper(), Path(args[1]))
     else:

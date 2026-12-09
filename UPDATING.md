@@ -178,7 +178,8 @@ the Workshop.
 
 This reads `C:\ets2_src` and `C:\ats_src` (steps 2–3), the installed games, and the agency towns
 from the unlock mods built in step 5. One command does both games and all tables (prices, part
-names and details, which parts fit what, lights / toys / horns, agency towns):
+names and details, which parts fit what, lights / toys / horns, agency towns, and the XP each
+level needs for the Career tab):
 
 ```powershell
 cd ~\Documents\TruckSimTools\ATS-ETS2-Fleet-Manager

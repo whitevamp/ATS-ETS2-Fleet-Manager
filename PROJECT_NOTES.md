@@ -1472,3 +1472,17 @@ RULE (fits all 32 trucks of tests 1+2):
   if the tool is ever updated. The old exe stays in the first commit's history.
 - Private repo: the parent TruckSimTools folder is its own (private) git repo; its .gitignore
   leaves out this folder, ets2-decrypt/, "New folder/", decoded saves and build/ folders.
+- Career tab + text menu [P] (2026-12-09, idea from the to_look_at editors; no code taken):
+  fleet_manager/career.py. Everything is on economy (experience_points, long_dist, heavy,
+  fragile, urgent, mechanical 0-6, adr = bit mask of classes 1,2,3,4,6,8; coach skills
+  long_duty, tight_schedule, satisfaction_decrease, low_acceleration, satisfaction_increase,
+  ecodriving 0-3 and bus_experience_points, in saves from 1.62) and bank (money_account, loans).
+  Level tables: parts_info["_levels"] = {"truck": {"xp": [...30], "names": [[lvl, name]]},
+  "bus": ...(ETS2 only)} from def/economy_data_xp.sii / bus_economy_data_xp.sii + locale
+  (build_price_table.py, or --levels-only). ATS and ETS2 tables differ (ATS last step 7,300,
+  ETS2 6,800). Level 0 at 0 XP; past the table each level costs the last step. Checked:
+  ATS whitevamp471 XP 51,050 = level 21 with exactly 21 skill points spent. Not yet checked
+  against a level shown in game.
+  Quick fixes: pay off loans (removes the bank_loan units; Charge takes the owed amount),
+  refuel (fuel_relative = 1 on the player's trucks/buses/cars; may be a hex float), clear
+  cargo damage (trailer.cargo_damage = 0). Fuel and cargo are free in both modes.

@@ -115,7 +115,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair, replace or restore the whole fleet, a fleet overview list, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair, replace or restore the whole fleet, a fleet overview list, drivers, cars and buses (copy, sell, change parts), your career (money, level, skills, quick fixes), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -476,6 +476,31 @@ Change parts on many vehicles at once.
   - Set **skill training**
 - Set the **training priority for every driver hired from now on**. This is the game's own
   setting.
+
+### Career
+
+Your own player: what the game shows on your profile and skills screen. Change the values,
+press **Apply**, then **Write save**. The text menu has the same under **[P] Career**.
+
+- **Bank balance.**
+- **Level and experience (XP)**, kept in step: type a level and the XP for it is filled in,
+  or type the XP and the level and rank name show (for example *Level 40 - King of the
+  Road*). The XP each level needs comes from the game's own tables, which differ between
+  ATS and ETS2. Past level 30 every level needs the same XP as level 30 did.
+- **Skills**: Long Distance, High Value Cargo, Fragile Cargo, Just-In-Time Delivery and
+  Ecodriving (0-6 each), and **Hazardous Cargo**, ticked class by class (1 Explosives, 2 Gases,
+  3 Flammable liquids, 4 Flammable solids, 6 Toxic, 8 Corrosive). **All skills to max** ticks
+  everything. The game gives one skill point per level but doesn't check them against your
+  level, so any mix loads.
+- **Coaches DLC** (ETS2, saves from game 1.62 on): the coach level and XP, and the six coach
+  skills (0-3 each).
+- **Quick fixes**:
+  - **Pay off all loans.** In Charge mode what is still owed comes off your bank balance
+    (refused if the balance can't cover it). In Free mode the loans just go.
+  - **Refuel all your vehicles**: every truck, bus and car you own gets a full tank. Free in
+    both modes.
+  - **Clear cargo damage** on every trailer, for example the one on your current job. Free in
+    both modes.
 
 ### Unlocks
 

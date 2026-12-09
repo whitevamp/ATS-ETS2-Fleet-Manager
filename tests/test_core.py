@@ -1800,6 +1800,87 @@ def test_cars_buses(work):
         check(len(fleet.owned_motors(r)) == before + 3 and not fleet.validate(r), f"{game}: written and read back")
 
 
+def test_career(work):
+    print("\n== career: money, level, skills, coach skills, quick fixes")
+    from fleet_manager import bank, career
+    for game in ("ETS2", "ATS"):
+        t = career.level_table(game)
+        check(t and len(t["xp"]) == 30 and t["names"][0] == [0, "Newbie"], f"{game}: level table from the game")
+        check(career.level_of(0, t)[0] == 0 and career.level_of(199, t)[0] == 0
+              and career.level_of(200, t)[0] == 1, f"{game}: level 0 at 0 XP, level 1 at {t['xp'][0]} XP")
+        top = sum(t["xp"])
+        check(career.level_of(top, t)[0] == 30 and career.level_of(top + 3 * t["xp"][-1], t)[0] == 33,
+              f"{game}: past level 30 every level needs the last step ({t['xp'][-1]:,})")
+        check(all(career.level_of(career.xp_for_level(lv, t), t)[:2] == (lv, 0) for lv in range(0, 120)),
+              f"{game}: xp_for_level and level_of agree")
+    check(career.level_table("ETS2", "bus") and not career.level_table("ATS", "bus"), "coach levels: ETS2 only")
+    check(career.rank_name(30, career.level_table("ETS2")) == "Elite", "rank name for level 30")
+
+    slot = copy_slot(ROOT / "test_saves" / "ets2_buses", work)
+    s = SaveGame(slot, "ETS2")
+    base = fleet.validate(s)
+    check(career.has_coach(s), "ETS2 1.62 save has coach skills")
+    ch = career.apply(s, {"money": 5_000_000, "xp": career.xp_for_level(40, career.level_table("ETS2")),
+                          "skills": {"long_dist": 6, "heavy": 9, "fragile": 2}, "adr": 0b101,
+                          "bus_xp": 1234, "coach": {"long_duty": 3, "ecodriving": 7}})
+    c = career.career(s)
+    check(c["money"] == 5_000_000 and c["skills"]["long_dist"] == 6 and c["skills"]["heavy"] == 6
+          and c["skills"]["fragile"] == 2 and c["adr"] == 5, "money, skills (capped at 6) and ADR set")
+    check(c["bus_xp"] == 1234 and c["coach"]["long_duty"] == 3 and c["coach"]["ecodriving"] == 3,
+          "coach XP and skills set (capped at 3)")
+    check(career.level_of(c["xp"], career.level_table("ETS2"))[0] == 40 and len(ch) == 9,
+          f"level 40 and one line per change ({len(ch)})")
+    check(career.apply(s, career.career(s)) == [], "applying the same values changes nothing")
+    check(career.points_used(c) == 6 + 6 + 2 + 2, "skill points counted (ADR classes one each)")
+
+    # loans: take two, pay them off in Charge mode, then Free mode
+    bank.take_loans(s, [(10000, 0.23, 5), (50000, 0.20, 5)])
+    names = s.bank.get_array("loans")
+    before = s.money
+    n, owed = career.pay_off_loans(s, charge=True)
+    check(n == 2 and owed == 60000 and s.money == before - 60000 and not s.bank.get_array("loans")
+          and not any(x in s.doc for x in names), "Charge: loans paid from the bank, loan units removed")
+    bank.take_loans(s, [(10000, 0.23, 5)])
+    s.bank.set("money_account", "100")
+    try:
+        career.pay_off_loans(s, charge=True)
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused and len(s.bank.get_array("loans")) == 1, "Charge: refused when the bank can't cover it")
+    before = s.money
+    check(career.pay_off_loans(s, charge=False) == (1, 10000) and s.money == before, "Free: loans removed, bank kept")
+
+    # fuel and cargo damage
+    own = career._owned_vehicles(s)
+    own[0].set("fuel_relative", "&3f000000")    # half full
+    check(len(career.needs_fuel(s)) >= 1, "a half-full tank is found")
+    n = career.refuel(s)
+    check(n >= 1 and not career.needs_fuel(s) and own[0].get("fuel_relative") == "1", f"refuel fills {n} tank(s)")
+    trailers = s.doc.of_type("trailer")
+    if trailers:
+        trailers[0].set("cargo_damage", "&3d4ccccd")    # 0.05
+        check(career.clear_cargo_damage(s) == 1 and not career.damaged_cargo(s), "cargo damage cleared")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new oddities")
+    storage.write_save(s)
+    r = SaveGame(slot, "ETS2")
+    check(career.career(r) == career.career(s), "written and read back the same")
+    check(r.info_doc is None or next(iter(r.info_doc.units.values())).get("info_money_account") == str(r.money),
+          "info.sii shows the new money")
+
+    slot = copy_slot(ATS_SMALL, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    check(not career.has_coach(s) and career.career(s)["bus_xp"] is None, "ATS: no coach section")
+    career.apply(s, {"skills": {f: 6 for f, _ in career.TRUCK_SKILLS}, "adr": career.ADR_ALL})
+    check(not [p for p in fleet.validate(s) if p not in base], "ATS: skills maxed, no new oddities")
+    check(career.points_used(career.career(s)) == 36, "ATS: all 36 skill points")
+    trailers = s.doc.of_type("trailer")
+    trailers[0].set("cargo_damage", "&3d4ccccd")    # 0.05
+    check(len(trailers) > 0 and career.clear_cargo_damage(s) == 1 and not career.damaged_cargo(s)
+          and trailers[0].get("cargo_damage") == "0", "ATS: cargo damage cleared")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -1822,7 +1903,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)
