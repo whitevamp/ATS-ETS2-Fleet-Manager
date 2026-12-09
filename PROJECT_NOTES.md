@@ -1312,7 +1312,10 @@ RULE (fits all 32 trucks of tests 1+2):
   Restore price -> filters renamed "Damaged (Repair)" / "Worn or has km (Total Restore)", an
   explainer line, "like new" in the restore column (FleetRow.like_new: no damage, no worn-in, no
   integrity km), and an empty filter says why.
-- Not testable as asked: "Replace all on one worn part" (a bump always damages 3+ parts); ATS
-  restore coinsurance (needs bank before / after a restore - the dialog only shows the total);
+- ATS Total Restore: NO coinsurance (user, testing001, KW 03 Kenworth T680 2014, 2026-12-08;
+  before = a copied autosave). Dialog $156,759 = fleet.restore_price exactly; bank 8,627,141,267 ->
+  8,626,984,508 = -156,759 (with coinsurance it would be 15,675). The restore set all five
+  *_wear_unfixable (10% each) to 0; stars 4 -> 5. The app's "restore" mode was already right.
+- Not testable as asked: "Replace all on one worn part" (a bump always damages 3+ parts); 
   "Maintenance +%" only shows on dealer offers, not owned trucks.
 
