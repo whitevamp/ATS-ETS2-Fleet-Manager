@@ -1012,7 +1012,7 @@ def main(argv=None):
         pending = f"  ({len(state['changes'])} unsaved change(s))" if state["changes"] else ""
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
-              f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
+              f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [G] Fleet map   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
               f"[A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
@@ -1037,6 +1037,12 @@ def main(argv=None):
             repair_fleet(save, state)
         elif c == "l":
             fleet_list(save)
+        elif c == "g":
+            from . import fleetmap
+            try:
+                print(f"  Fleet map opened in your browser: {fleetmap.open_map(save)}")
+            except OSError as e:
+                print(f"  Couldn't write the map page ({e}).")
         elif c == "9":
             drivers_menu(save, state)
         elif c == "v":

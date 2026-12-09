@@ -421,6 +421,34 @@ def test_fleet_overview(work):
           and r.repair == fleet.service_prices(s, r.unit).repair_all
           and r.stars == fleet.condition_stars(s, r.unit),
           "overview: the same numbers as the Sell / Repair tabs and the cards")
+    import csv
+    from fleet_manager import fleetmap
+    out = Path(work) / "fleet.csv"
+    fleet.write_fleet_csv(s, rows, out)
+    got = list(csv.reader(open(out, encoding="utf-8-sig")))
+    check(len(got) == len(rows) + 1 and got[1][1] == rows[0].name, "CSV export: a heading row + one row each")
+    d = fleetmap.fleet_map_data(s, rows)
+    in_gar = sum(len(g["trucks"]) + len(g["trailers"]) for g in d["garages"])
+    check(in_gar + len(d["elsewhere"]) == len(rows), "fleet map: every vehicle once (a garage or elsewhere)")
+    check(all(g["lat"] is not None for g in d["garages"]), "fleet map: every owned garage has a position")
+    page = fleetmap.write_map(s, rows, Path(work) / "map.html").read_text(encoding="utf-8")
+    check("%%" not in page and '"garages"' in page and "</script>" in page, "fleet map: the page is complete")
+    # the server hands out only the map pages, the bundled map code and the street maps
+    ok = fleetmap._served_file(work, "/map.html") is None and fleetmap._served_file(work, "/../settings.json") is None
+    ok = ok and fleetmap._served_file(work, "/lib/../../sii.py") is None and fleetmap._served_file(work, "/lib/x.js") is None
+    ok = ok and fleetmap._served_file(work, "/lib/leaflet.js") is not None
+    ok = ok and fleetmap._served_file(work, "/maps/ets2_x.pmtiles") is None
+    ok = ok and fleetmap.street_map_file("ETS2", detail=True).name == "ets2_detail.pmtiles"
+    (Path(work) / "fleet_map_test.html").write_text("x", encoding="utf-8")
+    check(ok and fleetmap._served_file(work, "/fleet_map_test.html?x=1") is not None,
+          "fleet map server: map pages and map code only, nothing else")
+    from fleet_manager import pmtiles
+    check([pmtiles.zxy_to_id(0, 0, 0), pmtiles.zxy_to_id(1, 1, 0), pmtiles.zxy_to_id(12, 3423, 1763)]
+          == [0, 4, 19078479], "street map: tile ids as the PMTiles spec has them")
+    ents = [(5, 0, 100, 1), (6, 100, 50, 3), (20, 0, 100, 1), (21, 900, 7, 0)]
+    check(pmtiles.parse_dir(pmtiles.build_dir(ents)) == ents, "street map: directories read back as written")
+    z11 = pmtiles.wanted_ids((4.0, 49.2, 4.1, 49.3), 12, minzoom=11)
+    check(z11 and min(z11) >= (4 ** 11 - 1) // 3, "street detail: only the zooms asked for")
 
 
 def test_purchase_record(work):

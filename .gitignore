@@ -26,3 +26,5 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .claude/
+# Offline street maps for the fleet map (hundreds of MB; tools/get_street_map.py makes them)
+maps/

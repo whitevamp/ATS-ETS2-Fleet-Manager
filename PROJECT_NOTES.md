@@ -1341,3 +1341,77 @@ RULE (fits all 32 trucks of tests 1+2):
   self.fleet_shown (set in show_fleet = current filter + sort); CLI [L] asks after printing.
   Tested on copies: rows and order equal the list (ATS 21 worn, ETS2 12 worn).
 
+## Fleet map (built 2026-12-08, user asked; user's idea: real-world positions)
+- Google Maps rejected: its terms forbid storing tiles offline and it needs a billed API key.
+- fleetmap.py writes ONE self-contained HTML page (cache/fleet_map_<game>.html, opened with
+  webbrowser): SVG outline map, pan/zoom, search, side panel per garage, "not in a garage" list.
+  Optional Street map = Leaflet 1.9.4 + OSM tiles from unpkg/openstreetmap.org (online only).
+- data/map_<game>.json.gz = {land rings, state lines (ATS), cities {token: [lat, lon]}} built by
+  tools/build_map_data.py from GeoNames cities1000 (CC BY) + Natural Earth 50m (public domain).
+  Match: game city name or token, by country (ATS: by US state); biggest town wins. Every match
+  was checked to lie in / within 40 km of its country. 30 placed by hand (HAND in the tool);
+  ATS pajarito + pedro (rest area / truck stop, no garage) left out. ATS 295/297, ETS2 399/399.
+- Projection: x = lon * cos(mid lat), y = -lat (equirectangular). Real geography, so ETS2 dots
+  differ from the in-game (distorted) map.
+- Garage city = the garage unit's token (garage.<city>). Driver per truck = drivers[i] for
+  vehicles[i]; the player slot shows "you".
+- Checked in the browser pane (served over http: file:// there is a static snapshot):
+  ATS testing001 124 garages, ETS2 MaeLing 10; click, search, wheel zoom, street map (10 markers).
+- Street map showed OSM's "403 Access blocked" tiles for the user: the page was opened as file://,
+  which sends no Referer, and OSM's tile policy blocks that. (My first check passed only because I
+  served the page over http.) Fix: fleetmap._serve runs a ThreadingHTTPServer on 127.0.0.1:<random>
+  (daemon thread, started once) serving ONLY cache/fleet_map_*.html (anything else 404); open_map
+  opens that URL (falls back to file:// if the server can't start). On file:// the Street map
+  button shows an explanation instead. Checked: tiles 200 image/png, 10 markers; pickle,
+  ../settings.json and other names 404.
+
+- "Whole map" with Street map on hid the garage dots: the page CSS rule `svg {width/height:100%}`
+  also hit Leaflet's overlay SVG, so after a zoom its dots were drawn off place. Rule scoped to #map.
+
+## Offline street map (built 2026-12-08, user asked)
+- OSM forbids bulk tile downloads, so: Protomaps' daily planet build (build.protomaps.com,
+  ~140 GB, basemap schema v4; list at build-metadata.protomaps.dev/builds.json) cut to a region.
+  fleet_manager/pmtiles.py = own PMTiles v3 reader/writer (range requests; directories, Hilbert
+  tile ids, leaf dirs when the root passes 16 KB). Checked: spec's z12 id 19078479, dir round trip.
+- tools/get_street_map.py GAME [--zoom N] [--yes] -> maps/<game>.pmtiles (gitignored). Sizes
+  measured from the directories: ATS box (-126, 24.5, -84, 50.5) z10 = 236 MB (z11 503, z12
+  1189); ETS2 box (-25, 34.5, 32, 71.5) z9 = 472 MB (full Europe box z10 was 1432). Both
+  downloaded in about a minute each.
+- Drawing: Leaflet 1.9.4 + protomaps-leaflet 5.1.0 (UMD, global protomapsL) shipped in
+  data/web/ with licences; neither fetches anything but the pmtiles file. maxDataZoom = the
+  file's max zoom (header byte 101), else it asks for z15 tiles that aren't there.
+- Local server (_served_file): fleet_map_*.html from cache, /lib/<3 names> from data/web,
+  /maps/ats|ets2.pmtiles with HTTP Range (206). Everything else 404 (tested).
+- Page: Street map uses the offline layer if street_map_info() finds the file, with a layers
+  switch (collapsed:false: the collapsed icon needs images/layers.png, not shipped) to
+  OpenStreetMap online; light/dark flavor follows the browser.
+- Checked in the browser: ATS testing001 124 markers, Hays roads at z11; ETS2 MaeLing 10 markers,
+  Reims at z10; zero requests outside 127.0.0.1.
+- User (offline map, 150% Windows scaling): white lines. Street map: 256 px canvas tiles at
+  devicePixelRatio 1.5 sit on part pixels -> hairline gaps showing Leaflet's #ddd background.
+  Fix: tiles drawn 257 px (overlap) + container background = --land. Outline map: lines while
+  dragging = the browser redrawing the SVG on every move; now the svg slides with a CSS
+  translate during the drag and the viewBox is redrawn once on pointerup.
+- "Whole map" was read as "back to the outline map" (Street stayed lit): buttons are now an
+  Outline map | Street map switch plus "Show all" (zoom out).
+- Street names: protomaps-leaflet labels highway/major_road names from display zoom 12 and minor
+  streets from 16, but our z9 / z10 files carry no names (none at z13 over Ancona). Street-level
+  data z11-15 for a ~30 km square: Hays 2 MB, Ancona 7.4 MB, Reims 12 MB -> doable for garage
+  towns only (second file + layer from zoom 11; must check how missing tiles draw). Not built.
+- Street detail around garage towns (built 2026-12-08): get_street_map.py --detail [--profile X]
+  [--zoom N] [--km K] -> maps/<game>_detail.pmtiles, zoom 11-15 (default) in a +-17 km box per
+  owned garage town (garage_towns reads each profile's newest save, read only). pmtiles.plan_ids
+  takes any id set (bisect for the leaf walk); header minzoom written. Page: second
+  protomaps-leaflet layer, minZoom 11, maxDataZoom 15, backgroundColor = null (no fill) so the
+  base shows outside the boxes (checked: Ancona, not a MaeLing town, still drawn), grouped with
+  the base in the layer switch. Names checked by recording canvas fillText at Reims z16: "Rue
+  Lesage", "Avenue Brebant", ...
+- Sizes measured: ETS2 all profiles 237 towns z11-15 = 4,827 MB; MaeLing 10 towns = 110 MB
+  (downloaded), z14 = 51 MB; all 237 at z14 +-8 km = 916 MB. ATS 124 towns z11-15 = 1,234 MB;
+  testing001 z14 = 507 MB; z14 +-8 km = 228 MB. ATS detail: user chose --zoom 14 --km 8, downloaded 228 MB (349 s); Hays z16
+  names checked (East 19th Street, General Custer Road, ...).
+- ETS2 detail redone for ALL profiles (user's whitevamp47 HQ Kiel had no names: the first file
+  was MaeLing-only). --zoom 14 --km 8, 237 towns, 916 MB (replaces the 110 MB file). Checked:
+  Kiel z16 (Holstenstrasse, Falckstrasse...) and Reims still named. Profiles: whitevamp47,
+  testing001-003 own 237 garages each.
+

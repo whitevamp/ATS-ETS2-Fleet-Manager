@@ -2199,6 +2199,7 @@ class MainFrame(ttk.Frame):
         ttk.Button(row, text="Clear highlight",
                    command=lambda: tv.selection_remove(tv.selection())).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Export list to CSV...", command=self.fleet_export).pack(side="left", padx=(16, 0))
+        ttk.Button(row, text="Open fleet map", command=self.fleet_map).pack(side="left", padx=(6, 0))
         self.fleet_rows, self.fleet_for = None, None   # the rows and the save state they were built for
         self.fleet_sort, self.fleet_desc = None, False
         return f
@@ -2267,6 +2268,15 @@ class MainFrame(ttk.Frame):
             f"Damaged (Repair): {sum(1 for r in rows if r.repair)}, {money(g, sum(r.repair for r in rows))} "
             f"before any coinsurance   -   not like new (Total Restore): {len(worn)}, "
             f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"))
+
+    def fleet_map(self):
+        """Every garage on a map, in the browser (one page in the app's cache folder; works offline)."""
+        from . import fleetmap
+        try:
+            with self.busy("Drawing the fleet map..."):
+                fleetmap.open_map(self.save, self.fleet_rows)
+        except OSError as e:
+            messagebox.showerror(APP, f"Couldn't write the map page:\n{e}")
 
     def fleet_export(self):
         """Save the rows the list shows (its filter and order) as a CSV for Excel / Sheets."""

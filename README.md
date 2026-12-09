@@ -375,6 +375,47 @@ Change parts on many vehicles at once.
   Google Sheets opens, named like *Fleet ATS MyProfile 2026-12-08.csv* in Documents. Money and
   distance are plain numbers you can sum and sort; the currency and km / miles are in the headings.
   [L] Fleet list in the text menu offers the same after printing the list. Only reads the save.
+- **Open fleet map** (text menu: **[G] Fleet map**) shows every garage you own on a map in your
+  browser, like the game's own garage map. Dot size is how many vehicles are parked there, the HQ
+  is orange, and a ring means something there needs a repair. Click a dot or a garage in the list
+  for its trucks and trailers: driver, stars, km, damage, repair, sale value and Total Restore.
+  Search by city, truck or plate; scroll to zoom and drag to move.
+  - It is one page (`cache\fleet_map_<game>.html`) and works offline.
+  - **Outline map / Street map** switch between the two; **Show all** zooms out to the whole map.
+  - **Street map** shows roads and towns under the dots. Once you've downloaded a game's
+    street map (below), it works **without internet**; the switch at its top right can still
+    change to OpenStreetMap online. Without the download it shows OpenStreetMap online.
+  - The app shows the page from a small web server of its own on `127.0.0.1` (your PC only; it
+    serves just the map page, its map code and the street maps, and stops when the app
+    closes). Open the map with the button rather than the saved file: the street map needs it.
+  - **Downloading the offline street map**, once per game (run it again later for newer roads):
+
+    ```powershell
+    python tools\get_street_map.py ATS
+    ```
+
+    ```powershell
+    python tools\get_street_map.py ETS2
+    ```
+
+    It downloads only the game's region of the OpenStreetMap world map and says the size first:
+    about **240 MB for ATS** and **470 MB for ETS2**, saved in the `maps\` folder. It shows
+    motorways, roads and towns; zooming in further shows the same detail larger. Add
+    `--zoom 10` for ETS2 if you want more detail (about 1.1 GB).
+  - **Street names, offline, around your garage towns:** the street map above shows roads but
+    no names. This adds every street with its name in a box about 35 km across around each
+    town where you own a garage, shown from zoom 11 (names from about zoom 16):
+
+    ```powershell
+    python tools\get_street_map.py ETS2 --detail --profile MaeLing
+    ```
+
+    `--profile` picks one profile; without it, the garages of every profile of that game
+    count. The size is shown before downloading. As a guide: 10 towns = 110 MB; 124 ATS towns =
+    about 1.2 GB, or 228 MB with `--zoom 14 --km 8` (fewer zoom levels, a 16 km box).
+    Run it again after buying garages in new towns. Saved as `maps\<game>_detail.pmtiles`.
+  - Dots sit at the **real towns' positions**, so a few look a little off from the game's map
+    (ETS2's map is squashed in places).
 - A vehicle you added **free** with this app shows **0 (added free)** under *Sells for*, as on the
   Sell tab: the app won't pay for something it gave you (see the purchase record under *Sell*).
   Its card also says what the game would pay.
@@ -482,6 +523,10 @@ installed games, with no extracting needed:
 python tools\build_price_table.py --hookups-only
 ```
 
+The fleet map's town list (`map_<game>.json.gz`) is rebuilt with `tools\build_map_data.py`.
+It reads the installed games' city lists directly; its first lines say which two public data
+files to download first. A town it can't place is shown in the map's list but not drawn.
+
 Until you do this, parts from a brand-new DLC are treated like mod parts. They count as 0
 in prices, and the preview warns you about them.
 
@@ -497,7 +542,8 @@ All of these are stored next to the app:
 | `purchases.sqlite` | The purchase record (what was added in Free or Charge mode), so selling works fairly. |
 | `settings.json` | App settings, such as remembered choices on the tabs. |
 | `steam_names.json` | Mod names from the Steam Workshop. Only made if you tick that box. |
-| `cache\` | Cached mod file lists, which make the clash check fast. Safe to delete. |
+| `cache\` | Cached mod file lists, which make the clash check fast, and the fleet map page. Safe to delete. |
+| `maps\` | Offline street maps for the fleet map, if you downloaded them (`tools\get_street_map.py`). Safe to delete. |
 
 ---
 
@@ -582,6 +628,17 @@ The backup made before the write lets you get your save back while the bug gets 
     (SiberianCoffe), also MIT-licensed.
 - **CityHash** (Google): the hash the games' archives use to find files. The app has its
   own pure-Python version of CityHash 1.0.3 in `fleet_manager\hashfs.py`.
+- **[GeoNames](https://www.geonames.org/)**: the town positions on the fleet map
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- **[Natural Earth](https://www.naturalearthdata.com/)**: the fleet map's country and state
+  outlines (public domain).
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)** contributors: the street map's
+  data ([ODbL](https://opendatacommons.org/licenses/odbl/)), offline and online.
+- **[Protomaps](https://protomaps.com)**: the daily OpenStreetMap map build the offline street
+  map is cut from, and **protomaps-leaflet**, which draws it (BSD-3-Clause, shipped in
+  `fleet_manager/data/web/` with its licence).
+- **[Leaflet](https://leafletjs.com/)**: the street map's pan and zoom (BSD-2-Clause, shipped
+  in `fleet_manager/data/web/` with its licence).
 - **SCS Software**, for American Truck Simulator and Euro Truck Simulator 2. All game
   data the app uses (prices, parts, names, cities) is read from your own copy of the game.
   This app is a fan project. It is not made, supported or endorsed by SCS Software.
