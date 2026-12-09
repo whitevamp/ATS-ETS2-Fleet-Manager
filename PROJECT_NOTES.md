@@ -1255,3 +1255,32 @@ RULE (fits all 32 trucks of tests 1+2):
   App not changed (edge case: only trucks still carrying a removed mod's part). Second ETS2 truck
   STAR 09 Mercedes New Actros StreamSpace (engine 45% worn-in): restore 234,970 = app exactly.
 
+## Fleet repair / replace (built 2026-12-08)
+- fleet.plan_repair(save, mode, units=None) / apply_repair(save, order, charge): Repair tab in
+  the window, [F] in the text menu. Units = trucks, cars, buses and the FIRST unit of each
+  trailer set (rear units billed with it, as service_prices does).
+- "repair": bill = service_prices().repair_all; clears engine/transmission/chassis/cabin/
+  wheels(_wear) (trailer: trailer_body/chassis/wheels) on every unit of the set; _unfixable stays.
+- "replace": bill = replace[g] only for groups with damage or worn-in wear (ETS2 STAR 09
+  CK-247-FM: engine worn 45%, others 0 -> 17,040 = the engine row; the other rows showed 0).
+  Clears both fields. Whether the game's Replace all also replaces a 0%-wear group: not checked
+  (the screenshot showed only the engine selected).
+- ATS: to pay = service_to_pay per bill. The game bills truck + trailer as ONE bill, so with the
+  1,000 minimum a set can cost a bit more here than in game. ETS2: full bill.
+- After repair the damage bar = service_prices().after_repair (checked on all real saves in
+  memory); after replace 0. Odometer, stars and anything else are not touched.
+
+## Total Restore resets integrity_odometer (user, ETS2 MaeLing saves 15 -> 16, 2026-12-08)
+- After the app's fleet Replace, STAR 05-08 still showed 4/4/3/3 stars: all wear was 0, the stars
+  came from km (the stars-test trucks, 500k-1.25M km). Repair / Replace never touch km.
+- The user Total Restored STAR 08 in game: the ONLY change to the truck unit was
+  integrity_odometer 1,250,000 -> 0 (odometer stays 1,250,000). Bank 833,555 -> 562,473 =
+  271,082 = fleet.restore_price exactly (no coinsurance - ETS2 anyway; ATS untested).
+- So the condition stars count integrity_odometer: fleet.integrity_km(u) (falls back to odometer).
+  STAR 08 now 5 stars in the app.
+- Built: fleet repair mode "restore" (Repair tab third option, text menu [T]): bill = restore_price,
+  clears all wear + _unfixable and sets integrity_odometer (+ float part) to 0.
+- SELL value counts integrity_odometer too: STAR 08 after restore, game "sell for EUR 202,930"
+  = the app with integrity_odometer exactly (with the odometer it would be 0: 1.25M = the sell
+  limit). trailer_value uses integrity_km. The hover card's Mileage line keeps the odometer.
+

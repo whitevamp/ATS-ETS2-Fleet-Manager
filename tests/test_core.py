@@ -355,6 +355,57 @@ def test_sell(work):
     check(not [p for p in fleet.validate(s2) if p not in base], "written + reloaded save passes checks")
 
 
+def test_repair(work):
+    print("\n== fleet repair / replace (ATS fleet save)")
+    import struct
+    hexf = lambda x: "&" + struct.pack(">f", x).hex()
+    slot = copy_slot(ATS_FLEET, work)
+    s = SaveGame(slot, "ATS")
+    base = fleet.validate(s)
+    for kind in ("trucks", "trailers"):
+        for x in s.player.get_array(kind):
+            if x in s.doc:
+                for p in fleet._chain(s, x):
+                    for f in fleet._wear_fields(s, x):
+                        fleet._zero(s.doc[p], f); fleet._zero(s.doc[p], f + "_unfixable")
+    check(fleet.plan_repair(s, "replace").count == 0, "repair: a clean fleet has nothing to do")
+    truck = s.player.get_array("trucks")[0]
+    tr = next(x for x in s.player.get_array("trailers") if x in s.doc and s.doc[x].type == "trailer")
+    u, t = s.doc[truck], s.doc[tr]
+    u.set("engine_wear", hexf(0.25)); u.set("engine_wear_unfixable", hexf(0.05))
+    u.set("cabin_wear_unfixable", hexf(0.1))
+    t.set("chassis_wear", hexf(0.2))
+    o = fleet.plan_repair(s, "repair")
+    sp = fleet.service_prices(s, truck)
+    check(o.count == 2 and dict((x[0], x[2]) for x in o.units)[truck] == sp.repair_all,
+          "repair: the damaged truck and trailer, at the service screen's Repair all")
+    r = fleet.plan_repair(s, "replace")
+    check(dict((x[0], x[2]) for x in r.units)[truck] == sp.replace["engine"] + sp.replace["cabin"],
+          "replace: only the worn groups get new parts (engine + cabin)")
+    money0 = s.money
+    fleet.apply_repair(s, o, charge=True)
+    check(s.money == money0 - o.total, "repair: Charge takes what you pay from the bank")
+    check(fleet._wear_of(u, "engine_wear") == 0 and fleet._wear_of(u, "engine_wear_unfixable") > 0
+          and fleet._wear_of(t, "chassis_wear") == 0, "repair: damage cleared, worn-in wear stays")
+    fleet.apply_repair(s, fleet.plan_repair(s, "replace"))
+    check(fleet.service_prices(s, truck).damage == 0, "replace: damage bar 0")
+    u.set("integrity_odometer", "1250000"); u.set("odometer", "1250000")
+    check(fleet.condition_stars(s, truck) == 3, "stars: 1,250,000 km -> 3")
+    r = fleet.plan_repair(s, "restore")
+    check(dict((x[0], x[2]) for x in r.units).get(truck) == fleet.restore_price(s, truck),
+          "restore: billed at the Total Restore price")
+    fleet.apply_repair(s, r)
+    check(u.get("integrity_odometer") == "0" and u.get("odometer") == "1250000"
+          and fleet.condition_stars(s, truck) == 5,
+          "restore: the stars' km go to 0 (5 stars), the odometer stays")
+    check(fleet.sell_value(s, truck) == fleet.trailer_value(s, truck, km=0),
+          "restore: the sale value counts the restored km (STAR 08 sold 202,930, not 0)")
+    storage.write_save(s)
+    s2 = SaveGame(slot, "ATS")
+    check(fleet.plan_repair(s2, "replace").count == 0, "repair: written and read back clean")
+    check(not [x for x in fleet.validate(s2) if x not in base], "repair: no new oddities")
+
+
 def test_purchase_record(work):
     print("\n== purchase record: Free-mode buys sell for 0 (ATS fleet save)")
     slot = copy_slot(ATS_FLEET, work)
@@ -1185,7 +1236,7 @@ def test_used(work):
                 v.set_array(k, ["0"] * len(v.get_array(k)))
             else:
                 v.set(k, "0")
-        v.set("odometer", "0")
+        v.set("odometer", "0"); v.set("integrity_odometer", "0")
         v.set("engine_wear_unfixable", "&" + __import__("struct").pack(">f", 0.45).hex())  # one part only
         v.set("cabin_wear", "&3f000000")  # repairable 50%: doesn't count
         check(fleet.condition_stars(s, o0.truck) == 5, "one part at 45% and repairable wear -> still 5 stars")
@@ -1690,7 +1741,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

@@ -519,6 +519,7 @@ class MainFrame(ttk.Frame):
         nb.add(self.build_copy_tab(nb), text="  Copy from save  ")
         nb.add(self.build_swap_tab(nb), text="  Swap parts  ")
         nb.add(self.build_sell_tab(nb), text="  Sell  ")
+        nb.add(self.build_repair_tab(nb), text="  Repair  ")
         nb.add(self.build_motor_tab(nb), text="  Cars & buses  ")
         nb.add(self.build_driver_tab(nb), text="  Drivers  ")
         nb.add(self.build_unlock_tab(nb), text="  Unlocks  ")
@@ -1951,6 +1952,118 @@ class MainFrame(ttk.Frame):
         self.sell_tv().selection_remove(self.sell_tv().selection())
         self.refresh_all()
 
+    # ------------------------------------------------------------ fleet repair
+    def build_repair_tab(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        row = ttk.Frame(f)
+        row.pack(anchor="w")
+        ttk.Label(row, text="Service:", style="Head.TLabel").pack(side="left")
+        self.repair_mode = tk.StringVar(value="repair")
+        for text, val in (("Repair (damage only, like the game's Repair all)", "repair"),
+                          ("Replace (new parts: damage and worn-in wear)", "replace"),
+                          ("Total Restore (also km for the stars)", "restore")):
+            ttk.Radiobutton(row, text=text, value=val, variable=self.repair_mode,
+                            command=self.fill_repair).pack(side="left", padx=(8, 4))
+        ttk.Label(f, foreground="#666", justify="left", wraplength=int(640 * S), text=(
+            "Everything in your fleet that needs it: trucks, trailers (with their coupled units), cars and "
+            "buses, at the game's service prices. Highlight some to do only those; with none highlighted "
+            "the whole list is done.")).pack(anchor="w", pady=(4, 4))
+        box = ttk.Frame(f)
+        box.pack(fill="x")
+        cols = ("kind", "model", "plate", "damage", "bill", "pay")
+        tv = ttk.Treeview(box, columns=cols, show="headings", height=12, selectmode="extended")
+        for c, title, w, a in (("kind", "Type", 60, "w"), ("model", "Vehicle", 260, "w"),
+                               ("plate", "Plate", 90, "w"), ("damage", "Damage", 70, "e"),
+                               ("bill", "Bill", 100, "e"), ("pay", "You pay", 100, "e")):
+            tv.heading(c, text=title)
+            tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="x", expand=True)
+        sb.pack(side="left", fill="y")
+        tv.bind("<<TreeviewSelect>>", lambda e: self.update_previews())
+        self.repair_tv = tv
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(4, 0))
+        ttk.Button(row, text="Clear highlight",
+                   command=lambda: tv.selection_remove(tv.selection())).pack(side="left")
+        self.repair_preview = ttk.Label(f, justify="left", wraplength=int(640 * S))
+        self.repair_preview.pack(anchor="w", fill="x", pady=(8, 0))
+        self.repair_btn = ttk.Button(f, text="Service the fleet", style="Big.TButton", command=self.do_repair)
+        self.repair_btn.pack(anchor="w", pady=8)
+        return f
+
+    def fill_repair(self):
+        if not hasattr(self, "repair_tv"):
+            return
+        from .savegame import _plate_text
+        s, tv = self.save, self.repair_tv
+        keep = set(tv.selection())
+        tv.delete(*tv.get_children())
+        self.repair_order = fleet.plan_repair(s, self.repair_mode.get())
+        for u, kind, bill, pay in self.repair_order.units:
+            name = fleet.trailer_name(s, u) if kind == "trailer" else fleet.truck_name(s, u)
+            dmg = fleet.service_prices(s, u).damage
+            tv.insert("", "end", iid=u, values=(kind.capitalize(), name,
+                                                _plate_text(s.doc[u].get("license_plate")) or "-",
+                                                "" if dmg is None else f"{dmg}%",
+                                                money(s.game, bill), money(s.game, pay)))
+        sel = [u for u in keep if tv.exists(u)]
+        if sel:
+            tv.selection_set(sel)
+        self.update_previews()
+
+    def plan_repair(self):
+        order = getattr(self, "repair_order", None)
+        if order is None:
+            return None
+        picked = set(self.repair_tv.selection())
+        if not picked:
+            return order
+        part = fleet.RepairOrder(order.mode, [x for x in order.units if x[0] in picked], order.clean)
+        return part
+
+    def describe_repair(self, order):
+        g = self.save.game
+        if not order.count:
+            return {"repair": "Nothing to repair - no damage anywhere in the fleet.",
+                    "replace": "Nothing to replace - no damage or worn-in wear anywhere in the fleet.",
+                    "restore": "Nothing to restore - every vehicle is like new (no wear, no km on its "
+                               "condition)."}[order.mode]
+        what = {"repair": "Repair", "replace": "Replace", "restore": "Total Restore"}[order.mode]
+        lines = [f"{what}: {order.count} vehicle(s) / trailer set(s) - bill {money(g, order.bill)}"
+                 + (f", you pay {money(g, order.total)} (coinsurance, per bill)" if order.total != order.bill else "")]
+        lines.append({"repair": "Repair clears the damage; worn-in wear stays (as in the game).",
+                      "replace": "Replace fits new parts in every worn group: damage and worn-in wear go to 0.",
+                      "restore": "Total Restore, as in the game: all wear goes to 0 and the km the condition "
+                                 "stars count start again (5 stars). The real odometer stays. No coinsurance."
+                      }[order.mode])
+        if self.charge.get():
+            lines.append(f"Money: Charge mode - {money(g, order.total)} from the bank:  "
+                         f"{money(g, self.save.money)}  ->  {money(g, self.save.money - order.total)}")
+        else:
+            lines.append("Money: Free - your bank balance is not changed.")
+        return "\n".join(lines)
+
+    def do_repair(self):
+        order = self.plan_repair()
+        if order is None or not order.count:
+            messagebox.showinfo(APP, self.describe_repair(order) if order else "Load a save first.")
+            return
+        charge = self.charge.get()
+        if charge and order.total > self.save.money:
+            messagebox.showwarning(APP, f"Not enough money: the service costs {money(self.save.game, order.total)}, "
+                                        f"the bank has {money(self.save.game, self.save.money)}.")
+            return
+        if not messagebox.askyesno(APP, self.describe_repair(order) + "\n\nGo ahead?"):
+            return
+        with self.busy(f"Servicing {order.count} vehicle(s)..."):
+            fleet.apply_repair(self.save, order, charge=charge)
+        what = {"repair": "repaired", "replace": "replaced worn parts on", "restore": "restored"}[order.mode]
+        paid = f" (-{money(self.save.game, order.total)})" if charge and order.total else ""
+        self.state["changes"].append(f"{what} {order.count} vehicle(s){paid}")
+        self.refresh_all()
+
     # ------------------------------------------------------------ cars and buses
     def build_motor_tab(self, nb):
         f = ttk.Frame(nb, padding=10)
@@ -3305,6 +3418,9 @@ class MainFrame(ttk.Frame):
             self.update_swap()
         if hasattr(self, "motor_preview"):
             self.update_motor()
+        if hasattr(self, "repair_preview"):
+            order = self.plan_repair()
+            self.repair_preview.configure(text=self.describe_repair(order) if order else "")
         if hasattr(self, "sell_preview"):
             order = self.plan_sell()
             self.sell_preview.configure(text=self.describe_sell(order) if order else
@@ -3574,6 +3690,7 @@ class MainFrame(ttk.Frame):
         self.fill_used()
         self.fill_used_trailers()
         self.fill_motor()
+        self.fill_repair()
         self.fill_garages()
         ch = self.state["changes"]
         self.changes_lbl.configure(

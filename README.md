@@ -115,7 +115,7 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
-| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
+| `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair or replace the whole fleet, drivers, cars and buses (copy, sell, change parts), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
 
@@ -330,6 +330,24 @@ Change parts on many vehicles at once.
   can't be turned into money. Anything bought in Charge mode sells for what the game pays
   for it.
 - Drivers of sold trucks stay hired, idle in their garage.
+
+### Repair
+
+- **Service the whole fleet at once**: every truck, trailer (with its coupled units), car and
+  bus that needs it, at the game's own service prices. No driving each one to a service shop.
+- **Repair** clears the damage, like the game's *Repair all*. Worn-in wear stays, as in the game.
+- **Replace** fits new parts in every group that has damage or worn-in wear (only those groups
+  are charged, as in the game). Damage and wear go to 0.
+- **Total Restore** does what the game's Total Restore does: all wear goes to 0 and the km the
+  condition stars count start again, so the truck is back to 5 stars and sells as if it had no
+  km (checked in game). The real odometer stays.
+  Priced at the game's restore price (checked in game), with no coinsurance.
+- The list shows each one's damage bar, the bill and what you pay. Highlight some to do only
+  those; with none highlighted the whole list is done.
+- In **ATS** your insurance pays part of the bill (10%, at least $1,000, read from the save).
+  The game bills a truck and its trailer together; the app bills each one on its own, so a
+  small bill can come out a little higher here. ETS2 has no coinsurance: you pay the bill.
+- **Free** mode leaves the bank alone; **Charge** takes what you pay from it.
 
 ### Cars & buses
 

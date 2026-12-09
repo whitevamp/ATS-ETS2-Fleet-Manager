@@ -612,6 +612,36 @@ def sell(save, state):
     print("  Done (in memory). Use W to write the save.")
 
 
+def repair_fleet(save, state):
+    a = ask("[R]epair damage, re[P]lace worn parts or [T]otal restore", "r").lower()[:1]
+    mode = {"p": "replace", "t": "restore"}.get(a, "repair")
+    order = fleet.plan_repair(save, mode)
+    if not order.count:
+        print("  Nothing to do - " + {"repair": "no damage", "replace": "no damage or worn-in wear",
+                                      "restore": "every vehicle is like new"}[mode] + " in the fleet.")
+        return
+    print(f"\n  {'#':>4}  {'type':<8}{'vehicle':<38}{'bill':>12}{'you pay':>12}")
+    for i, (u, kind, bill, pay) in enumerate(order.units, 1):
+        name = fleet.trailer_name(save, u) if kind == "trailer" else fleet.truck_name(save, u)
+        print(f"  {i:>4}  {kind:<8}{name[:37]:<38}{money(save, bill):>12}{money(save, pay):>12}")
+    print(f"  Total bill {money(save, order.bill)}, you pay {money(save, order.total)}"
+          + {"repair": "   (Repair clears the damage; worn-in wear stays)",
+             "replace": "   (Replace: new parts in every worn group)",
+             "restore": "   (Total Restore: all wear and the stars' km to 0; the odometer stays)"}[mode])
+    charge = state.get("charge", False)
+    if charge and order.total > save.money:
+        print(f"  Not enough money: the bank has {money(save, save.money)}.")
+        return
+    print(f"  Money: {'Charge - ' + money(save, order.total) + ' from the bank' if charge else 'Free - bank not changed'}")
+    if not ask_yes(f"Service {order.count} vehicle(s)?"):
+        return
+    fleet.apply_repair(save, order, charge=charge)
+    done = {"repair": "repaired", "replace": "replaced worn parts on", "restore": "restored"}[mode]
+    state["changes"].append(f"{done} {order.count} vehicle(s)"
+                            + (f" (-{money(save, order.total)})" if charge and order.total else ""))
+    print("  Done (in memory). Use W to write the save.")
+
+
 def list_motors(save, here=True):
     """Print the save's cars / buses, numbered. Returns [(unit, kind)]."""
     ms = fleet.owned_motors(save)
@@ -955,7 +985,7 @@ def main(argv=None):
         pending = f"  ({len(state['changes'])} unsaved change(s))" if state["changes"] else ""
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
-              f"[7] Swap parts   [8] Sell   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
+              f"[7] Swap parts   [8] Sell   [F] Repair fleet   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
               f"[A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
@@ -976,6 +1006,8 @@ def main(argv=None):
             swap_parts(save, state)
         elif c == "8":
             sell(save, state)
+        elif c == "f":
+            repair_fleet(save, state)
         elif c == "9":
             drivers_menu(save, state)
         elif c == "v":

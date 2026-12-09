@@ -643,7 +643,15 @@ def condition_stars(save, unit):
             elif v.get(part + "_unfixable") is not None:
                 vals.append(_hexf(v.get(part + "_unfixable") or "0"))
     worn = sum(vals) / len(vals) if vals else 0.0
-    return stars_for(int(u.get("odometer", "0") or 0), worn)
+    return stars_for(integrity_km(u), worn)
+
+
+def integrity_km(u):
+    """The km the condition stars count: integrity_odometer, which Total Restore sets to 0 while
+    the real odometer stays (ETS2 STAR 08, 2026-12-08: 1,250,000 -> 0, 3 stars -> 5). Older
+    saves without it: the odometer."""
+    v = u.get("integrity_odometer")
+    return int(v if v is not None else (u.get("odometer", "0") or 0))
 
 
 def trailer_value(save, trailer, km=None, worn=None, damage=None):
@@ -657,7 +665,7 @@ def trailer_value(save, trailer, km=None, worn=None, damage=None):
     is_trailer = save.doc[trailer].type == "trailer"
     for unit in _trailer_chain(save, trailer) if is_trailer else [trailer]:
         u = save.doc[unit]
-        k = int(u.get("odometer", "0") or 0) if km is None else km
+        k = integrity_km(u) if km is None else km   # Total Restore resets it: STAR 08 sold 202,930
         left = max(0.0, 1 - k / TRAILER_KM_LIMIT)
         value = 0
         where = WEAR_PARTS["trailer" if is_trailer else "vehicle"]
@@ -800,6 +808,123 @@ def service_prices(save, unit):
     # wear is stored as float32 (0.05 reads 0.0500000007): round off that noise before rounding up
     pct = lambda x: math.ceil(round(x / len(groups) * 100, 4))
     return ServicePrices(repair, replace, pct(both), pct(worn))
+
+
+# ------------------------------------------------------------------------------- fleet repair
+# The service screen for the whole fleet at once. "repair" clears the repairable damage (the
+# game's Repair all: worn-in wear stays); "replace" also clears the worn-in wear (Replace all: new
+# parts); "restore" is the game's Total Restore: all wear and integrity_odometer to 0 (stars back
+# to 5; the real odometer stays). The bill per unit is service_prices' (checked in game); ATS coinsurance applies per bill.
+# The game bills a truck and its trailer together; here every truck / trailer set is its own bill.
+@dataclass
+class RepairOrder:
+    mode: str                                    # "repair", "replace" or "restore"
+    units: list = field(default_factory=list)    # [(unit, kind, bill, to pay)]
+    clean: int = 0                               # units with nothing to fix
+
+    @property
+    def count(self):
+        return len(self.units)
+
+    @property
+    def bill(self):
+        return sum(b for _, _, b, _ in self.units)
+
+    @property
+    def total(self):
+        return sum(p for _, _, _, p in self.units)
+
+
+def _repair_units(save):
+    """[(unit, kind)]: trucks, cars, buses and the first unit of every trailer set (a double's
+    rear units are billed with it, as on the service screen)."""
+    out = [(t, "truck") for t in save.player.get_array("trucks") if t in save.doc]
+    for kind, key in MOTOR_LISTS.items():
+        out += [(u, kind) for u in save.player.get_array(key) if u in save.doc]
+    trailers = [t for t in save.player.get_array("trailers") if t in save.doc]
+    rear = {u for t in trailers for u in _trailer_chain(save, t)[1:]}
+    out += [(t, "trailer") for t in trailers if t not in rear]
+    return out
+
+
+def plan_repair(save, mode="repair", units=None):
+    """What repairing (mode "repair") or replacing ("replace") `units` ([(unit, kind)], default
+    the whole fleet) costs: the bill and, in ATS, what you pay after coinsurance."""
+    order = RepairOrder(mode)
+    for u, kind in (units if units is not None else _repair_units(save)):
+        if mode == "restore":
+            if not (_needs_work(save, u, worn=True)
+                    or any(integrity_km(save.doc[p]) for p in _chain(save, u))):
+                order.clean += 1
+                continue
+            # Total Restore: the restore price, no coinsurance (it isn't a damage bill); checked
+            # in game: ETS2 STAR 08 charged 271,082 = restore_price
+            bill = restore_price(save, u)
+            order.units.append((u, kind, bill, bill))
+            continue
+        if not _needs_work(save, u, worn=(mode == "replace")):
+            order.clean += 1
+            continue
+        s = service_prices(save, u)
+        if mode == "repair":
+            bill = s.repair_all
+        else:   # only groups with damage or wear get new parts (ETS2 STAR 09: engine 45% -> 17,040)
+            bill = sum(s.replace[g] for g, f in _service_groups(save, u) if _group_worn(save, u, f))
+        pay = service_to_pay(save, bill) if save.game == "ATS" else bill
+        order.units.append((u, kind, bill, pay))
+    return order
+
+
+def _service_groups(save, unit):
+    return TRAILER_SERVICE_GROUPS if save.doc[unit].type == "trailer" else SERVICE_GROUPS
+
+
+def _wear_fields(save, unit):
+    return [f for _, f in _service_groups(save, unit)]
+
+
+def _chain(save, unit):
+    return _trailer_chain(save, unit) if save.doc[unit].type == "trailer" else [unit]
+
+
+def _group_worn(save, unit, f, worn=True):
+    """True if any unit of the set has damage in field f (worn=True: or worn-in wear)."""
+    return any(_wear_of(save.doc[p], f) > 0 or (worn and _wear_of(save.doc[p], f + "_unfixable") > 0)
+               for p in _chain(save, unit))
+
+
+def _needs_work(save, unit, worn):
+    """True if any unit of the set has repairable damage (or, worn=True, worn-in wear too)."""
+    return any(_group_worn(save, unit, f, worn) for f in _wear_fields(save, unit))
+
+
+def _zero(u, key):
+    arr = u.get_array(key)
+    if arr:
+        u.set_array(key, ["0"] * len(arr))
+    elif u.get(key) is not None:
+        u.set(key, "0")
+
+
+def apply_repair(save, order, charge=False):
+    """Clear the order's damage (and for "replace" the worn-in wear) on every unit of each set.
+    charge=True takes what you pay from the bank. Returns the units fixed."""
+    done = []
+    for u, _, _, _ in order.units:
+        for part in _chain(save, u):
+            pu = save.doc[part]
+            for f in _wear_fields(save, u):
+                _zero(pu, f)
+                if order.mode in ("replace", "restore"):
+                    _zero(pu, f + "_unfixable")
+            if order.mode == "restore":   # the real odometer stays, as in the game
+                for k in ("integrity_odometer", "integrity_odometer_float_part"):
+                    if pu.get(k) is not None:
+                        pu.set(k, "0")
+        done.append(u)
+    if charge and order.total:
+        save.bank.set("money_account", str(save.money - order.total))
+    return done
 
 
 # ------------------------------------------------------------------------------- used trailers
