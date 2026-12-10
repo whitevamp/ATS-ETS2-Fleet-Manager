@@ -78,7 +78,7 @@ how to set it up and use it.
 ### Requirements
 
 - **Windows**, with ATS and/or ETS2 installed through Steam.
-- **Python 3**, with tkinter (the standard Windows installer from python.org includes it).
+- **Python 3** (only when running from source, not for the Windows program), with tkinter (the standard Windows installer from python.org includes it).
   The app is developed on Python 3.14.
 - **Nothing else needs installing.** The app only uses Python's standard library.
   - Optional: if **Pillow** is installed, the Mods tab shows mod icons. Without it, the
@@ -86,7 +86,14 @@ how to set it up and use it.
 
 ### Get the app
 
-Either:
+**Easiest: the Windows program.** No Python needed. On the
+[Releases page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/releases), download
+`ATS-ETS2-Fleet-Manager-<version>-windows.zip` and unzip it to a folder of your own (Documents
+or the Desktop, not Program Files: the app keeps its backups and settings next to it). Close
+the game and double-click `FleetManager.exe`. Windows SmartScreen may warn the first time:
+choose *More info*, then *Run anyway*.
+
+**Or run it from source with Python** (needs the requirements above). Either:
 
 - On the [GitHub page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager), click **Code → Download ZIP** and unzip it anywhere you
   like, or
