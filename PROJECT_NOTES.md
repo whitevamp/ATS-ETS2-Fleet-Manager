@@ -1593,7 +1593,10 @@ Done:
   "There are multiple unit trees"). On an ATS copy: 26 units (job, 3 trailers, their parts).
   Every real save scanned was exactly one tree. Other kinds: schedule_quick_travel (the game's
   "Game change detected" cancels unfinished deliveries without penalty). Deadline: time_upper_limit
-  4294967295. NOT yet checked in game by the user: cancel (either way) and the deadline.
+  4294967295. User's ATS test (2026-12-09): direct cancel removed the freight job, but its GPS
+  route stayed on the GPS and map. Fixed: economy.stored_gps_behind_waypoints and
+  stored_gps_ahead_waypoints emptied (every save without a job has them at 0); avoid and
+  stored_gps_waypoints_history kept. Route fix, quick-job cancel and deadline not yet checked in game.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar

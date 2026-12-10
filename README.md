@@ -602,8 +602,8 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
 - **Current job** (text menu: **[J]** in Career): what you're hauling, from where to where, the
   distance and the time left.
   - **Cancel the job (no fee)**. For a freight market or external contract job (your truck, a
-    company trailer) the job and the company trailer are removed and your truck stays where
-    it is; this is how Leon Larsson's truck-save-editor does it, tested in game. For a quick
+    company trailer) the job, the company trailer and its GPS route are removed and your truck
+    stays where it is; this is how Leon Larsson's truck-save-editor does it, tested in game. For a quick
     job, a cargo market job or a special transport the game cancels it itself: when the save
     loads it says *Game change detected*, cancels unfinished deliveries without penalty and
     shows its free quick travel map.

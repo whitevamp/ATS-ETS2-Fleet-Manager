@@ -2079,6 +2079,9 @@ def test_current_job(work):
     check(s.player.get("current_job") == "null" and jid not in s.doc.units and trailer not in s.doc.units,
           "job and company trailer removed")
     check(career._reachable(s.doc) == set(s.doc.units), "still one tree (nothing cut off left behind)")
+    e = s.doc.of_type("economy")[0]
+    check(e.get("stored_gps_ahead_waypoints") == "0" and e.get("stored_gps_behind_waypoints") == "0"
+          and career._reachable(s.doc) == set(s.doc.units), "the job's GPS route is cleared (history kept)")
 
 
 def test_diagnose(work):

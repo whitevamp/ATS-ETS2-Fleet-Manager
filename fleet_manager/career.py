@@ -409,6 +409,13 @@ def cancel_job(save):
                 pv.set("stored_trailer_attached", "false")
             if pv.get("stored_trailer_placements") is not None:
                 pv.set_array("stored_trailer_placements", [])
+    # The job's GPS route (where you were, where it goes): saves without a job have both lists
+    # empty. Left in, the route stayed on the GPS and the map (user, in ATS, 2026-12-09).
+    # Roads to avoid (stored_gps_avoid_waypoints) are the player's own and stay.
+    for e in save.doc.of_type("economy"):
+        for key in ("stored_gps_behind_waypoints", "stored_gps_ahead_waypoints"):
+            if e.get(key) is not None:
+                e.set_array(key, [])
     gone = before - _reachable(save.doc)
     save.doc.remove_many(gone)
     return "direct"
