@@ -1598,3 +1598,18 @@ Still open, smaller first:
 
 Probably not for this app: live telemetry map (needs a game plugin), "Wrapped" videos, making new
 freight-market jobs, undo/redo of everything, building a save from nothing, themes.
+
+## Building the exe for a GitHub release (2026-12-09)
+
+- Build folder (outside the repo): `~\Documents\TruckSimTools\FleetManager-build`. It holds a copy of
+  `fleet_manager\` (no __pycache__), `tools\ets2-decrypt.exe` + licence, LICENSE.md, README.md,
+  `FleetManager.py` (one line: `import fleet_manager.__main__`) and `build.ps1`.
+- Each release: bump `__version__`, copy `fleet_manager\` into the build folder again, run
+  `.\build.ps1`. Nuitka 4.4.2, Python 3.14, MSVC (cl 14.3). Output:
+  `build\ATS-ETS2-Fleet-Manager-<version>-windows.zip` (0.9.0: 25 MB zip, 59 MB folder).
+- Standalone FOLDER, not onefile: APP_DIR (backups, settings, purchases.sqlite) is the exe's
+  folder; onefile would run from a temp folder and lose backups. Users should unzip it to a
+  folder of their own, not Program Files.
+- `--windows-console-mode=attach`: no console window from Explorer; from PowerShell --version and
+  --diagnose print (the text may appear after the prompt). Diagnose shows "commit unknown" in
+  the exe (no .git); the version identifies it.
