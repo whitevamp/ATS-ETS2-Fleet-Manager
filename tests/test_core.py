@@ -2024,6 +2024,20 @@ def test_fuel_slot_checks(work):
     check(storage.is_cloud(cloud) and not storage.is_cloud(slot), "Steam Cloud saves are told apart")
 
 
+def test_mod_versions(work):
+    print("\n== mods: fits this game version")
+    from fleet_manager.mods import _fits, wrong_version, ModInfo
+    cases = (("1.62.3.3", ["1.62.*"], True), ("1.62.3.3", ["1.61.*"], False),
+             ("1.47.1", ["1.44-1.49"], True), ("1.62.2", ["1.44-1.49"], False),
+             ("1.36.2", ["1.36.X*"], True), ("1.62.2", ["1.36.X*", "1.62.*"], True))
+    check(all(_fits(v, p) == e for v, p, e in cases), "version patterns: 1.62.*, ranges 1.44-1.49, 1.36.X*")
+    m = ModInfo("x", Path("."), "Local")
+    m.problem = "made for other game versions (1.44-1.49)"
+    ok = wrong_version(m)
+    m.problem = "locked - can't be read"
+    check(ok and not wrong_version(m), "only version problems are hidden by the filter")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -2046,7 +2060,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

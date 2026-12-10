@@ -1563,12 +1563,14 @@ Done:
   save -> listed and loads. No need to load the profile and save in game after unticking.
 - Check: one truck / trailer in assigned_/adopted_ of two drivers (player counts). None of the
   user's 30 real saves had it. Slot-count mismatch and dangling links were already checked.
+- Mods tab Show "Fits this game version" (Yasser's idea): hides mods with a version problem
+  (mods.wrong_version). New: a manifest's compatible_versions are read for mods without a
+  versions.sii. mods._fits matches "1.62.*", "1.36.X*" (X = any) and ranges "1.44-1.49"
+  (major.minor), also used by pick_build. User's PC: hides 6 of 228 ETS2 mods, 5 of 68 ATS.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
-- Mods tab "only compatible" filter: hide mods whose compatible_versions don't match the game
-  version in game.log.txt (Yasser). mods.py already reads compatible_versions.
 - Diagnose button: Python version, game folders found, last lines of game.log.txt, in one block
   for bug reports (ts-se-tool-next).
 - Game settings in config.cfg: developer console, convoy size up to 128, with a backup first

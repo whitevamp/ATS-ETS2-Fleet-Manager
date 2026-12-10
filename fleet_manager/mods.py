@@ -408,13 +408,39 @@ def read_versions(text):
     return out
 
 
+def _fits(version, patterns):
+    """Does game version "1.53.3.14" match one of patterns like "1.53.*"? Mod authors also write
+    "1.36.X*" (X = any) and ranges like "1.44-1.49" (compared by major.minor)."""
+    from fnmatch import fnmatch
+
+    def mm(v):   # "1.49.2" -> (1, 49)
+        nums = re.findall(r"\d+", v)
+        return tuple(int(n) for n in nums[:2]) if len(nums) >= 2 else None
+    for p in patterns:
+        p = p.strip()
+        if "-" in p:
+            lo, _, hi = p.partition("-")
+            if mm(lo) and mm(hi) and mm(version) and mm(lo) <= mm(version) <= mm(hi):
+                return True
+            continue
+        p = re.sub(r"[xX]", "*", p)
+        if fnmatch(version, p) or version == p:
+            return True
+    return False
+
+
+def wrong_version(info):
+    """True for a mod made for other game versions (Mods tab: Show 'Fits this game version')."""
+    return "game version" in info.problem
+
+
 def pick_build(builds, version):
     """The build the game loads for this game version: the first whose compatible_versions match,
     else the first with none listed (the 'any newer version' one)."""
     from fnmatch import fnmatch
     if version:
         for b in builds:
-            if any(fnmatch(version, pat) or version == pat for pat in b["compatible"]):
+            if _fits(version, b["compatible"]):
                 return b
     return next((b for b in builds if not b["compatible"]), None)
 
@@ -618,6 +644,10 @@ def mod_info(mod, version=None, game_vehicles=()):
             info.author = field("author")
             info.version = field("package_version")
             info.categories = tuple(re.findall(r'category\[\d*\]\s*:\s*"([^"]*)"', t))
+            # a mod without versions.sii may list the game versions it was made for in its manifest
+            compat = re.findall(r'compatible_versions\[\d*\]\s*:\s*"([^"]*)"', t)
+            if compat and version and not info.problem and not _fits(version, compat):
+                info.problem = "made for other game versions (" + ", ".join(compat[:3]) + ")"
             icon_name, desc_name = field("icon") or None, field("description_file") or None
         icon_name = icon_name or "mod_icon.jpg"
         desc_name = desc_name or "mod_description.txt"

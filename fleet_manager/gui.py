@@ -3004,7 +3004,7 @@ class MainFrame(ttk.Frame):
         ttk.Label(row, text="Show:").pack(side="left")
         self.mods_show = ttk.Combobox(row, state="readonly", width=22,
                                       values=["All installed", "On in this profile", "Off", "Separators",
-                                              "Problems", "Clashes"])
+                                              "Problems", "Clashes", "Fits this game version"])
         self.mods_show.set("All installed")
         self.mods_show.pack(side="left", padx=(2, 10))
         self.mods_show.bind("<<ComboboxSelected>>", lambda e: self.fill_mods())
@@ -3238,6 +3238,8 @@ class MainFrame(ttk.Frame):
                 return status.replace(" (not saved)", "") not in ("On", "Off", "On after Write save")
             if show == "Clashes":
                 return bool(clash)
+            if show == "Fits this game version":   # hides mods made for other game versions
+                return bool(info) and not mods.wrong_version(info)
             return True
 
         def add(iid, pos, key, fallback, status):
@@ -3265,7 +3267,8 @@ class MainFrame(ttk.Frame):
                 build, info.source if info else "", mod_date(info), status))
 
         n_on = 0
-        if show in ("All installed", "On in this profile", "Separators", "Problems", "Clashes"):
+        if show in ("All installed", "On in this profile", "Separators", "Problems", "Clashes",
+                    "Fits this game version"):
             for i, entry in enumerate(active):
                 key, _, ename = entry.partition("|")
                 info = infos.get(key)
@@ -3281,8 +3284,8 @@ class MainFrame(ttk.Frame):
             off.sort(key=lambda k: (-infos[k].installed, infos[k].name.lower()))
         else:
             off.sort(key=lambda k: (not infos[k].marker, infos[k].name.lower()))
-        if show in ("All installed", "Off", "Separators", "Problems"):
-            first = True
+        if show in ("All installed", "Off", "Separators", "Problems", "Fits this game version"):
+            rows = []
             for k in off:
                 info = infos[k]
                 status = ("On after Write save" if k in queued else
@@ -3290,11 +3293,14 @@ class MainFrame(ttk.Frame):
                           else "Off")
                 if k in orig_keys:
                     status += " (not saved)"
-                if show == "All installed" and first and n_on and (not find or find in info.name.lower()):
-                    tv.insert("", "end", iid="div", tags=["divider"],
-                              values=("", f"Installed but not on in this profile ({len(off)})"
-                                      + (", newest first" if newest else ""), "", "", "", "", "", ""))
-                    first = False
+                if wanted(info, k, status, 0):
+                    rows.append((k, status))
+            # the divider between the mods that are on and those that aren't, counting what is shown
+            if show in ("All installed", "Fits this game version") and n_on and rows:
+                tv.insert("", "end", iid="div", tags=["divider"],
+                          values=("", f"Installed but not on in this profile ({len(rows)})"
+                                  + (", newest first" if newest else ""), "", "", "", "", "", ""))
+            for k, status in rows:
                 add(f"off:{k}", "", k, k, status)
         prof = getattr(self, "_mod_profile", None)
         pname = storage.profile_name_of(self.save.slot_dir) if prof else None

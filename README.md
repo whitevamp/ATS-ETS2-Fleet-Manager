@@ -594,6 +594,10 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
   **Save mod list**, and **Discard changes** undoes it.
 - **Clashes**: shows mods that replace the same game files, which copy wins, and how to
   reorder if you want the other one.
+- **Show: Fits this game version** hides mods made for other game versions: a Workshop mod
+  with no build for your version, or a mod whose manifest lists only other versions (for
+  example *1.44-1.49* when you run 1.62). Those still show under *Problems*, with the versions
+  they were made for. Your game version is read from the game itself.
 - **Newest installed first** sorting for the mods that are off.
 - Optional: **Check mod names on the Steam Workshop**, to show the same names the game
   shows. This is off by default.
