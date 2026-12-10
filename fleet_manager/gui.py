@@ -11,7 +11,9 @@ from tkinter import filedialog, messagebox, ttk
 from . import bank, career, fleet, ledger, mods, stats, storage, unlocks
 from .savegame import LARGE_SLOTS, SaveGame, city_name
 
+from . import __version__
 APP = "ATS/ETS2 Fleet Manager"
+APP_TITLE = f"{APP} {__version__}"   # the window title
 ALL_AXLES = "All axles"
 WHOLE_SET = "Whole set"
 TICK, NOTICK = "☑", "☐"
@@ -74,7 +76,7 @@ class App(tk.Tk):
     def __init__(self, save_path=None, game=None, force=False):
         _dpi_aware()
         super().__init__()
-        self.title(APP)
+        self.title(APP_TITLE)
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         w, h = min(int(sw * 0.85), int(1500 * sw / 1920 * 1.3)), int(sh * 0.85)
         self.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 3)}")
@@ -342,6 +344,7 @@ class MainFrame(ttk.Frame):
         body.add(self.build_tabs(body), weight=1)
 
         # buttons first, so a long list of changes can never push them out of the window
+        ttk.Button(bar, text="Diagnose...", command=lambda: DiagnoseDialog(self)).pack(side="right", padx=(8, 0))
         ttk.Button(bar, text="Open another save", command=self.other_save).pack(side="right")
         ttk.Button(bar, text="Restore a backup...", command=self.restore).pack(side="right", padx=8)
         ttk.Button(bar, text="Write as new save", command=self.write_new).pack(side="right")
@@ -4585,6 +4588,45 @@ class MainFrame(ttk.Frame):
         self.fill_garages()
         ch = self.state["changes"]
         self.changes_lbl.configure(text=changes_text(ch), foreground="#b00020" if ch else "")
+
+
+class DiagnoseDialog(tk.Toplevel):
+    """The Diagnose report (diagnose.py) in a window, to copy into a bug report."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title("Diagnose - for a bug report")
+        self.geometry(f"{int(900 * S)}x{int(600 * S)}")
+        ttk.Label(self, padding=(10, 8), wraplength=int(860 * S), justify="left", text=(
+            "Paste this into your bug report on GitHub. Your Windows user name, Steam account "
+            "number and profile names are already taken out.")).pack(anchor="w")
+        box = ttk.Frame(self, padding=(10, 0))
+        box.pack(fill="both", expand=True)
+        txt = tk.Text(box, wrap="none", font=("Consolas", 9))
+        sb = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+        hs = ttk.Scrollbar(box, orient="horizontal", command=txt.xview)
+        txt.configure(yscrollcommand=sb.set, xscrollcommand=hs.set)
+        hs.pack(side="bottom", fill="x")
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        from . import diagnose
+        try:
+            self.report = diagnose.report()
+        except Exception as e:     # say what failed rather than show nothing
+            self.report = f"The report itself failed: {e}"
+        txt.insert("1.0", self.report)
+        txt.configure(state="disabled")
+        row = ttk.Frame(self, padding=10)
+        row.pack(fill="x")
+        self.done_lbl = ttk.Label(row, foreground="#1a7f37")
+        ttk.Button(row, text="Copy to clipboard", command=self.copy).pack(side="left")
+        ttk.Button(row, text="Close", command=self.destroy).pack(side="right")
+        self.done_lbl.pack(side="left", padx=10)
+
+    def copy(self):
+        self.clipboard_clear()
+        self.clipboard_append("```\n" + self.report + "\n```")   # a code block on GitHub
+        self.done_lbl.configure(text="Copied. Paste it into your bug report.")
 
 
 def scroll_area(parent):

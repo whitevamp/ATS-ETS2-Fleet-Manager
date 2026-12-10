@@ -2,7 +2,7 @@
 
 A fleet manager and save editor for **American Truck Simulator** and **Euro Truck Simulator 2**.
 
-> **Status: BETA.** Back up your saves, and please [report any bugs you find](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues).
+> **Version 0.9.0, status: BETA.** Back up your saves, and please [report any bugs you find](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues).
 
 ---
 
@@ -115,6 +115,8 @@ Other ways to start it:
 |---|---|
 | `python -m fleet_manager` | Opens the window (same as FleetManager.bat). |
 | `python -m fleet_manager --save "<save slot folder>" --game ATS` | Opens one save directly (`--game ATS` or `--game ETS2`). |
+| `python -m fleet_manager --version` | Prints the app's version. |
+| `python -m fleet_manager --diagnose` | Prints the Diagnose report for a bug report and quits. |
 | `python -m fleet_manager --text` | A text menu in the terminal. It can do what the window does (buy, used trucks and trailers, copy from another save, swap parts including body, cabin and chassis, sell, repair, replace or restore the whole fleet, a fleet overview list, drivers, cars and buses (copy, sell, change parts), your career (money, level, skills, quick fixes), unlocks, open the bank), Free or Charge mode, with the same mod check on copies. Trailers can be bought or copied as a set: type several numbers (`1,3,5-7`) or `each` for one of each kind you own. Changing the mod list itself is window-only; the text menu can show it. |
 
 ### First run
@@ -714,11 +716,14 @@ Things I learned about the two games while working on this app:
 
 Open an issue on the [Issues page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues). Please include:
 
-- the game (ATS / ETS2) and game version
+- the **Diagnose** report: click **Diagnose...** at the bottom of the window, then **Copy to
+  clipboard**, and paste it into the issue. It lists the app version, Python and Windows
+  versions, the game versions, the profile folders found, and the last warnings and lines
+  of each game's `game.log.txt`. Your Windows user name, Steam account number and profile
+  names are taken out first. (Text menu: **[D] Diagnose**; or run
+  `python -m fleet_manager --diagnose`.)
 - which tab and buttons you used
 - what you expected, and what happened instead
-- if the game refused to load the save, the last lines of `game.log.txt` from your
-  Documents\<game> folder
 
 The backup made before the write lets you get your save back while the bug gets fixed.
 

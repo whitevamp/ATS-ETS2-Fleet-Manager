@@ -2038,6 +2038,17 @@ def test_mod_versions(work):
     check(ok and not wrong_version(m), "only version problems are hidden by the filter")
 
 
+def test_diagnose(work):
+    print("\n== diagnose report")
+    from fleet_manager import diagnose, __version__
+    home = str(Path.home())
+    s = diagnose.scrub(home + "\\Documents\\x  c:\\steamapps\\userdata\\123456\\227300\\remote\\profiles\\4D61654C696E67\\save")
+    check(home.lower() not in s.lower() and "123456" not in s and "4D61654C696E67" not in s,
+          "user folder, Steam id and profile names taken out: " + s)
+    r = diagnose.report()
+    check(__version__ in r and Path.home().name.lower() not in r.lower(), "report has the version, no user name")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -2060,7 +2071,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_diagnose, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

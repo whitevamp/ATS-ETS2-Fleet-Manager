@@ -9,6 +9,7 @@ from collections import Counter
 from . import bank, career, fleet, mods, storage, unlocks
 from .savegame import SaveGame, city_name
 
+from . import __version__
 APP = "ATS/ETS2 Fleet Manager"
 
 
@@ -1192,6 +1193,9 @@ def main(argv=None):
     ap.add_argument("--save", help="save slot folder (or game.sii) to open directly")
     ap.add_argument("--game", choices=list(storage.GAMES), help="ATS or ETS2 (with --save)")
     ap.add_argument("--force", action="store_true", help="write even if the game is running")
+    ap.add_argument("--version", action="version", version=f"{APP} {__version__}")
+    ap.add_argument("--diagnose", action="store_true",
+                    help="print the details a bug report needs (personal details taken out) and quit")
     args = ap.parse_args(argv)
     # output sent to a file / pipe gets the Windows code page, which has no 'ł' (Łódź) or '€'
     for stream in (sys.stdout, sys.stderr):
@@ -1203,7 +1207,11 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
 
-    print(f"{APP}\n")
+    if args.diagnose:
+        from . import diagnose
+        print(diagnose.report())
+        return 0
+    print(f"{APP} {__version__}\n")
     if args.save:
         path, game = Path(args.save), args.game
     else:
@@ -1222,7 +1230,7 @@ def main(argv=None):
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
               f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [G] Fleet map   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
               f"[P] Career (money, level, skills, your day)   [S] Statistics   [A] Unlock agencies   "
-              f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
+              f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [D] Diagnose   [Q] Quit{pending}")
         c = ask("Choose").lower()
         if c == "m":
             state["charge"] = not state.get("charge", False)
@@ -1257,6 +1265,9 @@ def main(argv=None):
             motors_menu(save, state)
         elif c == "o":
             show_mods(save)
+        elif c == "d":
+            from . import diagnose
+            print("\n" + diagnose.report() + "\n\n  (Paste the text above into your bug report on GitHub.)")
         elif c == "s":
             show_stats(save)
         elif c == "p":

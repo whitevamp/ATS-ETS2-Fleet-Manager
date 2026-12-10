@@ -1567,12 +1567,17 @@ Done:
   (mods.wrong_version). New: a manifest's compatible_versions are read for mods without a
   versions.sii. mods._fits matches "1.62.*", "1.36.X*" (X = any) and ranges "1.44-1.49"
   (major.minor), also used by pick_build. User's PC: hides 6 of 228 ETS2 mods, 5 of 68 ATS.
+- Diagnose (ts-se-tool-next's idea): diagnose.py report() -> window button "Diagnose..." (bottom
+  bar, Copy to clipboard wraps it in ``` for GitHub), text menu [D], --diagnose. scrub() takes out
+  the home folder (-> ~), the user name, userdata\<steam id> and profiles\<hex name>. game.log.txt:
+  last 25 <WARNING>/<ERROR> lines + last 10 lines.
+- App version: fleet_manager/__init__.py __version__, started at 0.9.0 (2026-12-09, beta; 1.0.0
+  when out of beta). Shown in the window title, --version, the text menu banner and Diagnose.
+  Bump it with each release: PATCH for fixes, MINOR for features.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
-- Diagnose button: Python version, game folders found, last lines of game.log.txt, in one block
-  for bug reports (ts-se-tool-next).
 - Game settings in config.cfg: developer console, convoy size up to 128, with a backup first
   (truck-save-editor, TruckCraft).
 - schedule_quick_travel: the game offers a free quick-travel map when the save loads
