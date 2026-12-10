@@ -923,12 +923,23 @@ def career_menu(save, state):
         coach = "   [7] Coach level   [8] Coach skills" if c["bus_xp"] is not None else ""
         print(f"[1] Bank balance   [2] Level   [3] XP   [4] Skills   [5] ADR classes   [6] All skills to max{coach}\n"
               "[L] Pay off loans   [F] Refuel your vehicles   [D] Clear cargo damage   [U] Unlock earned game screens\n"
+              "[Q] Free quick travel when the save loads\n"
               "[R] Rest   [C] Clear police record   [T] Move the clock   [H] Move headquarters   [Enter] Back")
         k = ask("Choose").lower()
         if not k:
             return
         if k == "r":
             done(["rested"] if career.rest(save) else [])
+            continue
+        if k == "q":
+            try:
+                career.schedule_quick_travel(save)
+            except ValueError as e:
+                print(f"  {e}")
+                continue
+            print("  When the save loads, the game shows its quick travel map (for your truck, then a "
+                  "coach): pick any visited city, free.")
+            done(["free quick travel when the save loads"])
             continue
         if k == "u":
             lk = career.unlock_earned_screens(save)

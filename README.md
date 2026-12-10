@@ -565,6 +565,11 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
     always unlocks the screens your career has earned**, and says which; this button (text menu
     **[U]**) is for a save with nothing else to change, like one edited by another tool. It
     shows what is still greyed out. Idea from Leon Larsson's truck-save-editor.
+  - **Free quick travel on load** (text menu **[Q]**): after Write save, when you load the save
+    the game says *Game change detected*, moves your vehicles to a safe place and shows its own
+    quick travel map, once for your truck and once for a coach if you have one. Pick any city
+    you've visited; it's free. Not offered during a job, because the game would cancel it.
+    Found and tested in game by Leon Larsson's truck-save-editor.
 
 ### Unlocks
 

@@ -3790,7 +3790,8 @@ class MainFrame(ttk.Frame):
         for key, text, cmd in (("loans", "Pay off all loans", self.career_pay_loans),
                                ("fuel", "Refuel all your vehicles", self.career_refuel),
                                ("cargo", "Clear cargo damage", self.career_clear_cargo),
-                               ("screens", "Unlock earned game screens", self.career_unlock_screens)):
+                               ("screens", "Unlock earned game screens", self.career_unlock_screens),
+                               ("travel", "Free quick travel on load", self.career_quick_travel)):
             r = ttk.Frame(fx)
             r.pack(fill="x", pady=2)
             b = ttk.Button(r, text=text, width=26, command=cmd)
@@ -3809,7 +3810,9 @@ class MainFrame(ttk.Frame):
             "are free in both modes. Game screens: the game keeps a screen greyed out (Skills, Truck "
             "Manager...) until you earn it while playing; a level, truck, trailer, driver or agency "
             "added by an editor doesn't count. Write save always unlocks the ones you've earned; "
-            "this button is for a save with nothing else to change.")).pack(anchor="w", pady=(4, 0))
+            "this button is for a save with nothing else to change. Quick travel: when the save "
+            "loads, the game shows its own quick travel map for your truck (and coach), and you "
+            "pick any city you've visited, free.")).pack(anchor="w", pady=(4, 0))
         return outer
 
     def _career_num(self, var, what, top=10 ** 15):
@@ -3907,6 +3910,13 @@ class MainFrame(ttk.Frame):
         n_loans = len(s.bank.get_array("loans"))
         self._career_fix("loans", f"{n_loans} loan(s), {money(g, owed)} still owed" if n_loans else "No loans")
         self._career_fuel_status()
+        why = career.quick_travel_problem(s)
+        if why:
+            self._career_fix("travel", why)
+            self.c_fix["travel"][0].state(["disabled"])
+        else:
+            self._career_fix("travel", "All set: the game offers it when the save loads"
+                             if career.quick_travel_set(s) else "Pick a city on the game's map")
         n = len(career.damaged_cargo(s))
         self._career_fix("cargo", f"{n} trailer(s) with damaged cargo" if n else "No cargo damage")
         lk = career.locked_earned(s)
@@ -4053,6 +4063,18 @@ class MainFrame(ttk.Frame):
             self.refresh_all()
             messagebox.showinfo(APP, "Unlocked in the game: " + ", ".join(labels)
                                 + ".\n\nPress Write save to keep it.")
+
+    def career_quick_travel(self):
+        try:
+            career.schedule_quick_travel(self.save)
+        except ValueError as e:
+            return messagebox.showwarning(APP, str(e))
+        self.state["changes"].append("free quick travel when the save loads")
+        self.refresh_all()
+        messagebox.showinfo(APP, "Done. Press Write save, then load the save in the game.\n\n"
+                            "The game will say \"Game change detected\", move your vehicles to a "
+                            "safe place and show its quick travel map (once for your truck, once "
+                            "for a coach if you have one). Pick any city you've visited; it's free.")
 
     def career_clear_cargo(self):
         n = career.clear_cargo_damage(self.save)

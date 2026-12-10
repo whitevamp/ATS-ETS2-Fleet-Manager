@@ -1574,14 +1574,18 @@ Done:
 - App version: fleet_manager/__init__.py __version__, started at 0.9.0 (2026-12-09, beta; 1.0.0
   when out of beta). Shown in the window title, --version, the text menu banner and Diagnose.
   Bump it with each release: PATCH for fixes, MINOR for features.
+- Free quick travel (Leon's finding, in game 2026-11-22): career.schedule_quick_travel sets
+  player.schedule_quick_travel true and schedule_transfer_to_hq false (the HQ one did nothing
+  in his test). Game: "Game change detected", vehicles to a safe place, its quick travel map
+  once per vehicle (truck, then coach), any visited city, free; a city written into
+  stored_vehicle_city is ignored, so none is written. Refused during a job (it would be
+  cancelled) and for saves without the field. Not yet checked in game by the user.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
 - Game settings in config.cfg: developer console, convoy size up to 128, with a backup first
   (truck-save-editor, TruckCraft).
-- schedule_quick_travel: the game offers a free quick-travel map when the save loads
-  (truck-save-editor).
 - Current job: cancel without the fee, or remove its deadline. Needs care with the job units.
 - Profile tools: back up a whole profile, copy one under a new name.
 - Plate editing: text and colour. truck-save-editor tested: colours work, except on the truck

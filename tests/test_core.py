@@ -2038,6 +2038,25 @@ def test_mod_versions(work):
     check(ok and not wrong_version(m), "only version problems are hidden by the filter")
 
 
+def test_quick_travel(work):
+    print("\n== free quick travel when the save loads")
+    from fleet_manager import career
+    dst = Path(work) / "qt"
+    dst.mkdir()
+    s = SaveGame(copy_slot(ROOT / "test_saves" / "ets2_buses", dst), "ETS2")
+    check(career.quick_travel_problem(s) == "" and not career.quick_travel_set(s), "can be asked for")
+    career.schedule_quick_travel(s)
+    check(s.player.get("schedule_quick_travel") == "true" and s.player.get("schedule_transfer_to_hq") == "false",
+          "schedule_quick_travel true, transfer to HQ off")
+    s.player.set("current_job", "job.x")
+    try:
+        career.schedule_quick_travel(s)
+        ok = False
+    except ValueError:
+        ok = True
+    check(ok, "refused during a job")
+
+
 def test_diagnose(work):
     print("\n== diagnose report")
     from fleet_manager import diagnose, __version__
@@ -2071,7 +2090,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_diagnose, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_quick_travel, test_diagnose, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

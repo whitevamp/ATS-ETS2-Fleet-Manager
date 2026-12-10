@@ -306,6 +306,36 @@ def refuel(save, level=1.0):
     return len(units)
 
 
+def quick_travel_problem(save):
+    """Why a free quick travel can't be asked for now ("" = it can).
+    The game cancels unfinished deliveries when it does it, so not during a job."""
+    p = save.player
+    if p is None or p.get("schedule_quick_travel") is None:
+        return "This save has no quick travel setting (older game version)"
+    if on_job(save):
+        return "Not during a job (the game would cancel it): deliver it first"
+    if not p.get_array("trucks") and (p.get("assigned_truck") or "null") == "null":
+        return "You have no truck of your own to move"
+    return ""
+
+
+def quick_travel_set(save):
+    return save.player is not None and save.player.get("schedule_quick_travel") == "true"
+
+
+def schedule_quick_travel(save):
+    """Ask the game for its free quick travel when the save loads (player.schedule_quick_travel).
+    Tested in game by Leon Larsson's truck-save-editor (2026-11-22): the game says "Game change
+    detected", moves the vehicles to a safe place and shows its quick travel map once for each
+    of your vehicles (truck, then coach), any visited city, free. The player picks the city.
+    schedule_transfer_to_hq did nothing there, so it's only turned off."""
+    why = quick_travel_problem(save)
+    if why:
+        raise ValueError(why)
+    save.player.set("schedule_quick_travel", "true")
+    save.player.set("schedule_transfer_to_hq", "false")
+
+
 def damaged_cargo(save):
     """Trailers carrying damaged cargo."""
     from .fleet import _hexf
