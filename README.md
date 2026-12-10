@@ -569,7 +569,7 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
     the game says *Game change detected*, moves your vehicles to a safe place and shows its own
     quick travel map, once for your truck and once for a coach if you have one. Pick any city
     you've visited; it's free. Not offered during a job, because the game would cancel it.
-    Found and tested in game by Leon Larsson's truck-save-editor.
+    Found by Leon Larsson's truck-save-editor; checked in ETS2 with a truck and a coach.
 
 ### Unlocks
 

@@ -1579,7 +1579,9 @@ Done:
   in his test). Game: "Game change detected", vehicles to a safe place, its quick travel map
   once per vehicle (truck, then coach), any visited city, free; a city written into
   stored_vehicle_city is ignored, so none is written. Refused during a job (it would be
-  cancelled) and for saves without the field. Not yet checked in game by the user.
+  cancelled) and for saves without the field. Confirmed in ETS2 by the user (2026-12-09):
+  "Game change detected" popup, the map twice (truck, then coach), both vehicles moved.
+  ATS not tried yet.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
