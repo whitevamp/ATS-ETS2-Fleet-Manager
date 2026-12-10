@@ -1599,6 +1599,55 @@ Done:
   stored_gps_waypoints_history kept. Route fix, quick-job cancel and deadline not yet checked in game.
 
 Still open, smaller first:
+- Game's own map for the fleet map, from ts-map (to_look_at/ts-map, Dario Wouters, MIT: code may
+  be ported with credit and the licence notice). C#, ~8,200 lines; reads the game's .scs map
+  sectors (.base/.aux items, versioned: min 825, changes at 891...), prefabs (.ppd), road looks,
+  cities, companies, ferries, overlays; maintained (last commit 2026-11-10, Iceland DLC guards);
+  loads map mods (ProMods etc.). We already read HashFS v1/v2 (fleet_manager/hashfs.py).
+  Stages: 1) city + company + ferry positions in game coordinates (fixes dots sitting off: ours
+  are real-world GeoNames positions); 2) roads and prefabs as polylines (Leaflet CRS.Simple),
+  built once per game version into cache/; 3) map mods. Big; each stage needs game updates
+  followed (ts-map's commits show what changed).
+  User's idea (2026-12-10): two map modes, Game map (game coordinates, Leaflet CRS.Simple) and
+  Real map (as now), plus a see-through overlay of the game's map on the real one with an opacity
+  slider. Alignment: "rubber-sheet" the game coordinates onto lat/lon using cities known in both
+  (game position from stage 1, real one from GeoNames) - Delaunay triangles, one affine each, so
+  every city lines up exactly and roads between them roughly; the drift between cities IS the
+  comparison (the game squeezes distances). A cheap first overlay after stage 1: each city's game
+  spot vs its real one, joined by a line. Nobody else's map does this.
+  Seen 2026-12-10 (user's download of the TruckSim GPS phone app, Europe 1.61; looked at only,
+  nothing taken): a Unity asset bundle of 178 MB (6.3 GB unpacked) holding one pre-made coloured
+  triangle mesh per game sector (same grid as the game's sec+XXXX+YYYY files). Lesson only: make
+  the map once per game version, per sector, compressed, load what's in view. For us: vector tiles
+  in a PMTiles file (we already read PMTiles for the street map) of road centre lines, built on
+  the user's PC from their own game files - smaller than meshes, works with map mods and game
+  updates, and ships no SCS map data (the game's map is SCS's; ours stays GeoNames/Natural Earth).
+  Rebuilding (user's idea, 2026-12-10): a Settings tab with a Maps section - "Rebuild game map"
+  button (shows what the current one was built from and when), and "Download offline street
+  map..." moved there from the Fleet tab. Plus an automatic check when the map opens (game
+  version, map DLC, active map mods with file dates vs what the build recorded) that OFFERS a
+  rebuild, never starts one on its own (it can take minutes).
+  STAGE 1 EXPERIMENT DONE (2026-12-10): tools/game_map_probe.py + tools/game_map_compare.py (read-only).
+  Shortcut works - no full item parser needed for positions: find items by type number, check by
+  decoding their name tokens (base 38) against known cities/companies. Map file version 907.
+  City (type 12): token +0x39, area w/h +0x41/+0x45, spot = middle of its largest area.
+  Company (type 6): city token +0x39, company token +0x49 (ts-map's older layout had them the
+  other way round, at +0x39 company / +0x41 city). ETS2 392/399 cities, 1,886 depots; ATS 290/297,
+  2,186 depots; 1.3 s per game (base_map + all DLC archives).
+  Game vs real: scale 1:19.4 (ETS2) / 1:19.6 (ATS) - matches the game's known scale, so the data is
+  right. One affine stretch leaves cities median 109 km (ETS2) / 63 km (ATS) off, worst Iceland
+  ~900 km (placed nearer the mainland) and Seattle area / New Orleans ~200 km - so the overlay
+  needs the rubber-sheet (per-triangle) fit, as planned.
+  ts-map itself only supports up to game 1.59 (user, 2026-12-10); we read v907 (1.62). The missing
+  cities were checked by searching every .base for their name token: NOT a layout problem.
+  europoort / ijmuiden occur only in ferry items (type 19, ports), kapikule only in a map overlay
+  (type 18, a label), the other 11 (artand, giurgiu, nadlac, hamzabeyli; ATS carlsbad, ehrenberg,
+  holbrook, hornbrook, oakdale, pajarito, san_rafael) nowhere in the map files: in the game's city
+  list but not placed. After a game update, check the "base versions" line the probe prints; a
+  new number can move offsets (as the company tokens did after 1.59).
+  Next: (a) fleetmap Game map mode with these positions (Leaflet CRS.Simple, z down), (b) the
+  game-vs-real lines overlay, (c) cache per game version + map DLC (the Settings rebuild button),
+  (d) map mods: their .scs/folders hold sectors too (needs the active mod list, mods.py has it).
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
 - Game settings in config.cfg: developer console, convoy size up to 128, with a backup first

@@ -795,6 +795,9 @@ The backup made before the write lets you get your save back while the bug gets 
   `fleet_manager/data/web/` with its licence).
 - **[Leaflet](https://leafletjs.com/)**: the street map's pan and zoom (BSD-2-Clause, shipped
   in `fleet_manager/data/web/` with its licence).
+- **[ts-map](https://github.com/dariowouters/ts-map)** by Dario Wouters (MIT): how the games'
+  map files are laid out, used by the experimental `tools\game_map_probe.py`, which reads city
+  and company positions from your own copy of the game.
 - **SCS Software**, for American Truck Simulator and Euro Truck Simulator 2. All game
   data the app uses (prices, parts, names, cities) is read from your own copy of the game.
   This app is a fan project. It is not made, supported or endorsed by SCS Software.
