@@ -162,6 +162,63 @@ def restore(backup_dir, slot_dir):
             shutil.copy2(f, Path(slot_dir) / f.name)
 
 
+def is_cloud(slot_dir):
+    """A Steam Cloud save (...\\Steam\\userdata\\<id>\\<appid>\\remote\\profiles\\...)."""
+    parts = [p.lower() for p in Path(slot_dir).parts]
+    return "userdata" in parts and "remote" in parts
+
+
+def save_name(save):
+    """The name the game's load menu shows for this slot (its info.sii name, or Autosave / the number)."""
+    if save.info_doc is not None:
+        name = next(iter(save.info_doc.units.values())).get("name", "").strip('"')
+        if name and not name.startswith("@@"):     # "@@noname_save_game@@": an unnamed save
+            return name
+    n = save.slot_dir.name
+    return "Autosave" if n.lower().startswith("autosave") else f"Save {n}"
+
+
+def write_new_slot(save, name=None):
+    """Write the edited save into a NEW slot of the same profile (the next free number), named
+    `name` (default "<this slot's name> (edited)"); the original slot is left as it is. From here
+    on `save` is that new slot, so a later Write save goes there too. Local profiles only: on
+    Steam Cloud the game lists only saves it wrote itself (tested by Leon Larsson's
+    truck-save-editor). Returns the new folder; raises ValueError / OSError."""
+    if is_cloud(save.slot_dir):
+        raise ValueError("Write as new save doesn't work with Steam Cloud saves (the game only lists "
+                         "cloud saves it wrote itself). It needs a profile with Steam Cloud sync turned off "
+                         "(in the game: edit the profile, Connectivity, untick Steam cloud synchronisation)")
+    if save.info_doc is None:
+        raise ValueError("this slot has no info.sii to name the new save with")
+    saves = save.slot_dir.parent
+    nums = [int(p.name) for p in saves.iterdir() if p.is_dir() and p.name.isdigit()]
+    new = saves / str(max(nums, default=0) + 1)
+    new.mkdir()
+    old = save.slot_dir
+    name = (name or f"{save_name(save)} (edited)").replace('"', "'")
+    try:
+        for f in old.iterdir():       # its pictures and anything else; the save is written below
+            if f.is_file() and f.name not in ("game.sii", "info.sii") and not f.name.endswith(".tmp"):
+                shutil.copy2(f, new / f.name)
+        next(iter(save.info_doc.units.values())).set("name", f'"{name}"')
+        save.slot_dir, save.path = new, new / "game.sii"
+        save.info_text = None         # info.sii must be written in the new slot
+        write_save(save)
+        if not (new / "info.sii").is_file():
+            sii.write_text_atomic(new / "info.sii", save.info_doc.text())
+        text, _ = sii.read_text(new / "game.sii", None)    # read it back before calling it saved
+        if text != save.doc.text():
+            raise OSError("the new slot didn't read back as written")
+    except Exception:
+        save.slot_dir, save.path = old, old / "game.sii"
+        shutil.rmtree(new, ignore_errors=True)   # a half-written slot isn't left for the game
+        raise
+    save.info_text = save.info_doc.text()
+    if isinstance(getattr(save, "info", None), dict):
+        save.info["name"] = name
+    return new
+
+
 def write_save(save):
     """Write the edited save over the slot's game.sii (plain text; the game reads it as is)."""
     out = save.slot_dir / "game.sii"

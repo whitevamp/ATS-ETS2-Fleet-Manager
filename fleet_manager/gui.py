@@ -344,6 +344,7 @@ class MainFrame(ttk.Frame):
         # buttons first, so a long list of changes can never push them out of the window
         ttk.Button(bar, text="Open another save", command=self.other_save).pack(side="right")
         ttk.Button(bar, text="Restore a backup...", command=self.restore).pack(side="right", padx=8)
+        ttk.Button(bar, text="Write as new save", command=self.write_new).pack(side="right")
         self.write_btn = ttk.Button(bar, text="Write save", style="Big.TButton", command=self.write)
         self.write_btn.pack(side="right", padx=8)
         self.changes_lbl = ttk.Label(bar, text="No changes yet.", justify="left")
@@ -3788,6 +3789,12 @@ class MainFrame(ttk.Frame):
             lbl = ttk.Label(r, foreground="#666")
             lbl.pack(side="left", padx=8)
             self.c_fix[key] = (b, lbl)
+            if key == "fuel":   # how full: Full, or 150% (tested in game by another editor)
+                self.c_fuel = tk.StringVar(value=career.FUEL_LEVELS[0][0])
+                cb = ttk.Combobox(r, textvariable=self.c_fuel, state="readonly", width=18,
+                                  values=[n for n, _ in career.FUEL_LEVELS])
+                cb.pack(side="left", padx=(6, 0), before=lbl)
+                cb.bind("<<ComboboxSelected>>", lambda e: self._career_fuel_status())
         ttk.Label(fx, foreground="#666", wraplength=int(440 * S), justify="left", text=(
             "Loans: in Charge mode what is still owed comes off your bank balance. Fuel and cargo "
             "are free in both modes. Game screens: the game keeps a screen greyed out (Skills, Truck "
@@ -3890,8 +3897,7 @@ class MainFrame(ttk.Frame):
         owed = bank.owed(s)
         n_loans = len(s.bank.get_array("loans"))
         self._career_fix("loans", f"{n_loans} loan(s), {money(g, owed)} still owed" if n_loans else "No loans")
-        n = len(career.needs_fuel(s))
-        self._career_fix("fuel", f"{n} vehicle(s) not full" if n else "All tanks full")
+        self._career_fuel_status()
         n = len(career.damaged_cargo(s))
         self._career_fix("cargo", f"{n} trailer(s) with damaged cargo" if n else "No cargo damage")
         lk = career.locked_earned(s)
@@ -4014,11 +4020,22 @@ class MainFrame(ttk.Frame):
         self.refresh_all()
         messagebox.showinfo(APP, f"{n} loan(s) paid off.\n\nPress Write save to keep it.")
 
+    def _fuel_level(self):
+        return dict(career.FUEL_LEVELS).get(self.c_fuel.get(), 1.0)
+
+    def _career_fuel_status(self):
+        lv = self._fuel_level()
+        n = len(career.needs_fuel(self.save, lv))
+        to = "full" if lv == 1.0 else f"at {lv:.0%}"
+        self._career_fix("fuel", f"{n} vehicle(s) not {to}" if n else f"All tanks {to}")
+
     def career_refuel(self):
-        n = career.refuel(self.save)
-        self.state["changes"].append(f"{n} vehicle(s) refuelled")
+        lv = self._fuel_level()
+        n = career.refuel(self.save, lv)
+        to = "full" if lv == 1.0 else f"{lv:.0%}"
+        self.state["changes"].append(f"{n} vehicle(s) refuelled to {to}")
         self.refresh_all()
-        messagebox.showinfo(APP, f"Filled the tanks of {n} vehicle(s).\n\nPress Write save to keep it.")
+        messagebox.showinfo(APP, f"Filled the tanks of {n} vehicle(s) to {to}.\n\nPress Write save to keep it.")
 
     def career_unlock_screens(self):
         labels = career.unlock_earned_screens(self.save)
@@ -4400,7 +4417,25 @@ class MainFrame(ttk.Frame):
         messagebox.showinfo(APP, "The bank screen is unlocked, with a loan limit of "
                                  f"{money(self.save.game, bank.loan_limit(self.save))}.\n\nPress Write save to keep it.")
 
-    def write(self):
+    def write_new(self):
+        """Write as a new save: a new slot of this profile, the original slot left as it is."""
+        if storage.is_cloud(self.save.slot_dir):
+            messagebox.showwarning(APP, "Write as new save doesn't work with Steam Cloud saves.\n\n"
+                                        "This profile uses Steam Cloud sync, and the game only lists cloud "
+                                        "saves it wrote itself, so a new save made by this app would never "
+                                        "show up in the game. Nothing was written.\n\n"
+                                        "Write as new save needs a profile with Steam Cloud sync turned "
+                                        "off. You can turn it off for this profile in the game: edit the "
+                                        "profile, Connectivity, untick \"Steam cloud synchronisation\" "
+                                        "(or untick it when creating a new profile). Then close the game, "
+                                        "open the save here again and try once more.\n\n"
+                                        "With this cloud profile you can still keep the original: make a "
+                                        "spare save in the game, close the game, open that spare save here "
+                                        "and use the normal Write save button on it (a backup is made first).")
+            return
+        self.write(new_slot=True)
+
+    def write(self, new_slot=False):
         if not self.state["changes"]:
             messagebox.showinfo(APP, "Nothing to write yet.")
             return
@@ -4414,10 +4449,15 @@ class MainFrame(ttk.Frame):
                                  + "\n- ".join(new[:12]))
             return
         try:
-            with self.busy("Writing the save (and a backup of the original)..."):
-                dest = storage.backup(self.save)
-                out = storage.write_save(self.save)
-        except OSError as e:
+            if new_slot:
+                with self.busy("Writing the edit as a new save..."):
+                    out = storage.write_new_slot(self.save) / "game.sii"
+                dest = "none needed: the original save is untouched"
+            else:
+                with self.busy("Writing the save (and a backup of the original)..."):
+                    dest = storage.backup(self.save)
+                    out = storage.write_save(self.save)
+        except (OSError, ValueError) as e:
             messagebox.showerror(APP, f"Writing failed:\n\n{e}")
             return
         done = ", ".join(self.state["changes"])
@@ -4440,6 +4480,9 @@ class MainFrame(ttk.Frame):
         sc = getattr(self.save, "screens_unlocked", None)
         if sc:
             extra += "\n\nGame screens unlocked (earned, but the game still had them greyed out): " + ", ".join(sc)
+        if new_slot:
+            extra += (f"\n\nNew save: \"{storage.save_name(self.save)}\" (slot {self.save.slot_dir.name}). "
+                      "From now on Write save writes to this new save.")
         messagebox.showinfo(APP, f"Saved: {done}\n\nWritten: {out}\nBackup of the original: {dest}{extra}\n\n"
                                  "Start the game and load this save.")
 

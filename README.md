@@ -126,7 +126,8 @@ Other ways to start it:
    comes with the app. You don't need to change the game's `g_save_format` setting.
 3. Make your changes. The preview on each tab shows exactly what will happen, and what it
    will cost, before anything is changed.
-4. Click **Write save**. A backup is made first, then the save is written.
+4. Click **Write save**. A backup is made first, then the save is written. Or click **Write
+   as new save** to keep the original as it is (see below).
 5. Start the game and load that save.
 
 ---
@@ -139,10 +140,25 @@ Other ways to start it:
 - **Mod list changes have their own backups.** The profile's `profile.sii` is backed up to
   `backups\<game>\<profile>\_profile\<date-time>\` before the mod list is saved. Use
   **Restore a mod-list backup...** on the Mods tab to put one back.
+- **Write as new save** (text menu: **W**, then **N**) writes your edit into a new save of the
+  same profile, the next free slot number, named like *Autosave (edited)*. The original stays as
+  it is, and from then on **Write save** writes to the new one. It's read back after writing; a
+  new save that didn't come out right is removed. Checked in game: the new save is listed and
+  loads.
+  - **It doesn't work with Steam Cloud saves.** It needs a profile with Steam Cloud sync turned
+    off. You can turn it off for an existing profile in the game: edit the profile,
+    *Connectivity*, untick **Steam cloud synchronisation** (or untick it when creating a
+    profile). Then open the save in the app again. The game only lists cloud
+    saves it wrote itself, so a new save made by the app would never show; the app says so
+    and writes nothing.
+  - With a cloud profile you can still keep the original: make a spare save in the game,
+    close the game, open that spare save in the app and use the normal **Write save** on it.
 - **Writes are refused while the game is running.** The game would overwrite your changes
   anyway, or get confused by them.
 - **The save is checked before it is written.** Broken links between units, drivers in two
-  places, and trailer data the game wouldn't own are caught before anything is written.
+  places, a garage with fewer driver seats than truck slots, one truck or trailer given to two
+  drivers (you count as one), and trailer data the game wouldn't own are caught before anything
+  is written.
 - **Nothing changes until you click Write save.** If you quit or open another save with
   changes not yet written, the app asks first.
 - **Written saves are plain text.** The game reads plain-text saves without any problem.
@@ -167,7 +183,7 @@ own, with engine, gearbox, axles, size, weights, km and part wear.
   - An order you can't pay for is refused.
   - Tick **Take bank loans** to cover a shortfall with the game's own loan offers, up to
     the game's loan limit.
-- **Write save**, **Restore a backup...**, and **Open another save**.
+- **Write save**, **Write as new save**, **Restore a backup...**, and **Open another save**.
 
 ### Garage list (left side)
 
@@ -533,7 +549,9 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
 - **Quick fixes**:
   - **Pay off all loans.** In Charge mode what is still owed comes off your bank balance
     (refused if the balance can't cover it). In Free mode the loans just go.
-  - **Refuel all your vehicles**: every truck, bus and car you own gets a full tank. Free in
+  - **Refuel all your vehicles**: every truck, bus and car you own gets a full tank, or
+    **150%** for extra range (the game takes it: about 1.5 tanks of range, tested in game by
+    Leon Larsson's truck-save-editor; more isn't offered, as nobody has tested it). Free in
     both modes.
   - **Clear cargo damage** on every trailer, for example the one on your current job. Free in
     both modes.

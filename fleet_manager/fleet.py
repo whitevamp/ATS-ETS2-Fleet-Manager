@@ -1730,6 +1730,17 @@ def validate(save):
                 if v.startswith(sii.NAMELESS) and v not in doc.units}
     if dangling:
         problems.append(f"{len(dangling)} references to units that don't exist, e.g. {sorted(dangling)[0]}")
+    # one truck (or trailer) given to two drivers - you count as one (idea from Yasser5711's
+    # editor; none of the user's 30 real saves has it)
+    users = {}
+    for u in doc.of_type("driver_ai") + doc.of_type("driver_player") + [pl]:
+        for k in ("assigned_truck", "adopted_truck", "assigned_trailer", "adopted_trailer"):
+            v = u.get(k)
+            if v and v != "null":
+                users.setdefault((k.split("_")[1], v), set()).add(u.name)
+    for (kind, v), who in sorted(users.items()):
+        if len(who) > 1:
+            problems.append(f"{kind} {v} is given to {len(who)} drivers: {', '.join(sorted(who))}")
     return problems
 
 

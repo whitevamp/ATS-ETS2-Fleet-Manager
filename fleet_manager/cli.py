@@ -1014,8 +1014,12 @@ def career_menu(save, state):
                     continue
                 done([f"{n} loan(s) paid off" + (f" ({money(save, owed)})" if charge else "")])
         elif k == "f":
-            n = career.refuel(save)
-            done([f"{n} vehicle(s) refuelled"] if n else [])
+            for i, (name, _) in enumerate(career.FUEL_LEVELS, 1):
+                print(f"  {i}. {name}")
+            i = ask_int("Fill the tanks to", 1, len(career.FUEL_LEVELS), 1)
+            name, lv = career.FUEL_LEVELS[i - 1]
+            n = career.refuel(save, lv)
+            done([f"{n} vehicle(s) refuelled to {name}"] if n else [])
         elif k == "d":
             n = career.clear_cargo_damage(save)
             done([f"cargo damage cleared on {n} trailer(s)"] if n else [])
@@ -1097,10 +1101,27 @@ def write(save, state, force=False):
         for p in new[:15]:
             print("    - " + p)
         return
-    dest = storage.backup(save)
-    print(f"  Backup of the original save: {dest}")
-    out = storage.write_save(save)
-    print(f"  Written: {out}  (and the info.sii summary)")
+    as_new = False
+    if storage.is_cloud(save.slot_dir):
+        print("  (Writing as a new save isn't offered: it doesn't work with Steam Cloud saves. It needs a "
+              "profile with Steam Cloud sync turned off: in the game, edit the profile, Connectivity, untick "
+              "'Steam cloud synchronisation'.)")
+    else:
+        as_new = ask("[O] Over this save (a backup is made first), or as a [N]ew save (the original "
+                     "stays as it is)", "o").lower()[:1] == "n"
+    if as_new:
+        try:
+            out = storage.write_new_slot(save)
+        except (OSError, ValueError) as e:
+            print(f"  Writing failed: {e}")
+            return
+        print(f"  Written as a new save: \"{storage.save_name(save)}\" (slot {out.name}); the original "
+              "is untouched. From now on W writes to the new save.")
+    else:
+        dest = storage.backup(save)
+        print(f"  Backup of the original save: {dest}")
+        out = storage.write_save(save)
+        print(f"  Written: {out}  (and the info.sii summary)")
     if getattr(save, "screens_unlocked", None):
         print("  Game screens unlocked (earned, but the game still had them greyed out): "
               + ", ".join(save.screens_unlocked))

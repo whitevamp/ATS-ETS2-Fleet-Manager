@@ -1975,6 +1975,55 @@ def test_locked_screens(work):
           "a coach skill earns Coach skills")
 
 
+def test_fuel_slot_checks(work):
+    print("\n== fuel past 100%, write as a new save, shared-truck check")
+    from fleet_manager import career
+    prof = Path(work) / "profile_x" / "save"
+    prof.mkdir(parents=True)
+    slot = copy_slot(ROOT / "test_saves" / "ets2_buses", prof)
+    (prof / "7").mkdir()                       # an existing numbered slot: the new one is 8
+    s = SaveGame(slot, "ETS2")
+    n = career.refuel(s, 1.5)
+    tanks = [u.get("fuel_relative") for u in career._owned_vehicles(s)]
+    check(n and all(t == "&3fc00000" for t in tanks) and not career.needs_fuel(s, 1.5),
+          f"{n} tank(s) at 150%, written as the game writes floats (&3fc00000)")
+    check(career.needs_fuel(s, 1.0) == [] and career.refuel(s, 1.0) == 0, "150% counts as full")
+    try:
+        career.refuel(s, 3.0)
+        check(False, "untested fuel levels refused")
+    except ValueError:
+        check(True, "untested fuel levels refused")
+
+    base = fleet.validate(s)
+    d = s.doc.of_type("driver_ai")[:1]
+    if d:
+        mine = s.player.get("assigned_truck")
+        truck = s.player.get_array("trucks")[0]
+        s.player.set("assigned_truck", truck)
+        d[0].set("assigned_truck", truck)
+        check(any("given to 2 drivers" in p for p in fleet.validate(s) if p not in base),
+              "a truck given to you and a hired driver is caught")
+        d[0].set("assigned_truck", "null")
+        s.player.set("assigned_truck", mine)
+    else:
+        print("  skip shared-truck check: no hired driver in this save")
+
+    before = (slot / "game.sii").read_bytes()
+    new = storage.write_new_slot(s)
+    check(new.name == "8" and (slot / "game.sii").read_bytes() == before,
+          "new slot 8 written, the original untouched")
+    r = SaveGame(new, "ETS2")
+    nm = next(iter(r.info_doc.units.values())).get("name")
+    check(nm.endswith(' (edited)"') and all(t == "&3fc00000" for t in
+          (u.get("fuel_relative") for u in career._owned_vehicles(r))),
+          f"it reads back with the edit, named {nm}")
+    check(s.slot_dir == new and s.path == new / "game.sii", "later writes go to the new save")
+    check(set(p.name for p in slot.iterdir()) <= set(p.name for p in new.iterdir()),
+          "the slot's other files (pictures) are copied too")
+    cloud = Path(work) / "Steam" / "userdata" / "1" / "227300" / "remote" / "profiles" / "p" / "save" / "1"
+    check(storage.is_cloud(cloud) and not storage.is_cloud(slot), "Steam Cloud saves are told apart")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -1997,7 +2046,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

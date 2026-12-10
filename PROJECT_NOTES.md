@@ -1550,14 +1550,19 @@ Done:
 - Your day: rest, police record, clock, HQ (truck-save-editor).
 - Unlock earned game screens on Write save (truck-save-editor, screens.rs).
 - CSV export's default folder now uses storage._documents() (OneDrive-moved Documents).
+- Fill tanks to 150% (career.FUEL_LEVELS; written as the hex float &3fc00000).
+- Write as new save (storage.write_new_slot): next free number, other files copied, info.sii
+  name "<name> (edited)", read back, removed if it failed; save.slot_dir / path move to it.
+  Refused for Steam Cloud (storage.is_cloud: userdata + remote in the path).
+  Checked in game (user, 2026-12-09): a new profile created with Steam Cloud sync off, saved in
+  game, edited, Write as new save -> listed and loaded. Cloud message reworded to say plainly it
+  doesn't work with cloud saves and needs a profile with cloud sync off. An existing profile
+  can be switched in game: edit profile > Connectivity > "Steam cloud synchronisation" (user's
+  screenshot); the app then finds it in the local profiles folder.
+- Check: one truck / trailer in assigned_/adopted_ of two drivers (player counts). None of the
+  user's 30 real saves had it. Slot-count mismatch and dangling links were already checked.
 
 Still open, smaller first:
-- Fill tanks past 100% (Refuel option). truck-save-editor tested: 150% gave ~1.5 tanks of range.
-- Save as a new slot instead of over the old one (Yasser). truck-save-editor tested: a new slot
-  shows in the game's list marked "(edited)" and loads.
-- More checks before writing (Yasser): garage drivers[] shorter than vehicles[] (game crashes
-  opening that garage), one truck on two drivers, links to units that don't exist. Check what
-  fleet.validate already covers first.
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
 - Mods tab "only compatible" filter: hide mods whose compatible_versions don't match the game

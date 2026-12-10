@@ -282,18 +282,27 @@ def _owned_vehicles(save):
     return [save.doc[n] for n in names if n in save.doc and save.doc[n].type == "vehicle"]
 
 
-def needs_fuel(save):
-    """Your trucks, buses and cars whose tank isn't full."""
+# How full Refuel fills a tank. The game takes more than full: 150% was tested in game by Leon
+# Larsson's truck-save-editor (about 1.5 tanks of range); more than that is untested, so not offered.
+FUEL_LEVELS = (("Full (100%)", 1.0), ("150% (extra range)", 1.5))
+
+
+def needs_fuel(save, level=1.0):
+    """Your trucks, buses and cars whose tank is below `level` (1 = full)."""
     from .fleet import _hexf      # reads "1" and hex floats like &3f09fe12
     return [u for u in _owned_vehicles(save)
-            if u.get("fuel_relative") is not None and _hexf(u.get("fuel_relative")) < 0.999]
+            if u.get("fuel_relative") is not None and _hexf(u.get("fuel_relative")) < level - 0.001]
 
 
-def refuel(save):
-    """Fill every tank of your trucks, buses and cars. Returns how many were filled."""
-    units = needs_fuel(save)
+def refuel(save, level=1.0):
+    """Fill every tank of your trucks, buses and cars to `level` (1 = full, 1.5 = 150%).
+    Tanks already above it are left alone. Returns how many were filled."""
+    if level not in dict((v, k) for k, v in FUEL_LEVELS):
+        raise ValueError(f"fuel level {level} isn't offered")
+    from .fleet import _save_num  # 1.5 -> "&3fc00000", as the game writes it
+    units = needs_fuel(save, level)
     for u in units:
-        u.set("fuel_relative", "1")
+        u.set("fuel_relative", _save_num(str(level)))
     return len(units)
 
 
