@@ -1,5 +1,7 @@
 # ATS / ETS2 Fleet Manager
 
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-2%2F72%20(false%20positives)-yellow)](https://www.virustotal.com/gui/file/15520af836c9644f2bdef9f61988abc1eddd0822225420442d7c790f6d718d7c)
+
 A fleet manager and save editor for **American Truck Simulator** and **Euro Truck Simulator 2**.
 
 > **Version 0.9.0, status: BETA.** Back up your saves, and please [report any bugs you find](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager/issues).
@@ -105,8 +107,10 @@ choose *More info*, then *Run anyway*.
   `Get-FileHash .\ATS-ETS2-Fleet-Manager-0.9.0-windows.zip`
   - `ATS-ETS2-Fleet-Manager-0.9.0-windows.zip`:
     `15520af836c9644f2bdef9f61988abc1eddd0822225420442d7c790f6d718d7c`
+    ([VirusTotal report](https://www.virustotal.com/gui/file/15520af836c9644f2bdef9f61988abc1eddd0822225420442d7c790f6d718d7c))
   - `FleetManager.exe` (in the zip's folder):
     `4bbd1e21b130a93d908e19bcfe6b8f6a8a45328272e38073b8cc6df2fe054441`
+    ([VirusTotal report](https://www.virustotal.com/gui/file/4bbd1e21b130a93d908e19bcfe6b8f6a8a45328272e38073b8cc6df2fe054441))
 - **Rather not run a prebuilt program?** All the source is in this repository: run it with
   Python as below (`FleetManager.bat` or `python -m fleet_manager`). It needs only Python's
   standard library; Pillow is optional, for mod icons.

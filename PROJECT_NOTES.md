@@ -1627,3 +1627,5 @@ freight-market jobs, undo/redo of everything, building a save from nothing, them
 - README "Antivirus and verifying the download" lists SHA-256 of the zip and FleetManager.exe for
   the current version: update them each release (`Get-FileHash` on both). 0.9.0: two
   heuristic engines (Bkav Pro, DeepInstinct) flagged the zip, the major ones were clean (user).
+  The VirusTotal links (README top badge + one per file) are virustotal.com/gui/file/<sha256>:
+  new hashes each release, so update the badge link and its count (2/72 for 0.9.0) too.
