@@ -1536,3 +1536,45 @@ RULE (fits all 32 trucks of tests 1+2):
   alone. Not touched: screen.bank, trailer.config, bus/car screens, the job markets (unknown
   what earns them). Leon: buying trucks online (truck.eshop) opens at 5 trucks ETS2 / 3 ATS
   regardless of the list.
+
+## Ideas from other save editors (to_look_at/, reviewed 2026-12-09)
+
+Ideas and game facts only, no code. Licences: TSSaveEditor MIT (its TruckLib is GPL: stay away),
+ts-se-tool-next MIT, TruckCraft Apache-2.0, truck-save-editor (Leon Larsson) MIT,
+ets2-ats-save-editor (Yasser5711) NO licence (ideas only). to_look_at/ is in .gitignore.
+
+Done:
+- Career tab: money, XP / level, skills, ADR, coach skills (all of them have it).
+- Quick fixes: pay off loans, refuel, clear cargo damage.
+- Profit per truck / driver; Statistics tab + delivery log (truck-save-editor, TruckCraft).
+- Your day: rest, police record, clock, HQ (truck-save-editor).
+- Unlock earned game screens on Write save (truck-save-editor, screens.rs).
+- CSV export's default folder now uses storage._documents() (OneDrive-moved Documents).
+
+Still open, smaller first:
+- Fill tanks past 100% (Refuel option). truck-save-editor tested: 150% gave ~1.5 tanks of range.
+- Save as a new slot instead of over the old one (Yasser). truck-save-editor tested: a new slot
+  shows in the game's list marked "(edited)" and loads.
+- More checks before writing (Yasser): garage drivers[] shorter than vehicles[] (game crashes
+  opening that garage), one truck on two drivers, links to units that don't exist. Check what
+  fleet.validate already covers first.
+- "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
+  and Write save dialog already list changes; a dry run is the new part.
+- Mods tab "only compatible" filter: hide mods whose compatible_versions don't match the game
+  version in game.log.txt (Yasser). mods.py already reads compatible_versions.
+- Diagnose button: Python version, game folders found, last lines of game.log.txt, in one block
+  for bug reports (ts-se-tool-next).
+- Game settings in config.cfg: developer console, convoy size up to 128, with a backup first
+  (truck-save-editor, TruckCraft).
+- schedule_quick_travel: the game offers a free quick-travel map when the save loads
+  (truck-save-editor).
+- Current job: cancel without the fee, or remove its deadline. Needs care with the job units.
+- Profile tools: back up a whole profile, copy one under a new name.
+- Plate editing: text and colour. truck-save-editor tested: colours work, except on the truck
+  with the World of Trucks plate (the game puts that back).
+- Viewpoints and photo trophies: found / left, from the game's own list.
+- Reveal the whole map (fog): Yasser counts ~181,000 items for ETS2 with all DLC. Needs our own
+  reader for the map-sector files (the existing ones are GPL or unlicensed). Large: own project.
+
+Probably not for this app: live telemetry map (needs a game plugin), "Wrapped" videos, making new
+freight-market jobs, undo/redo of everything, building a save from nothing, themes.

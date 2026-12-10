@@ -631,7 +631,7 @@ def fleet_list(save):
           f"{sum(1 for r in rows if r.repair)} to repair ({money(save, sum(r.repair for r in rows))}), "
           f"{sum(1 for r in rows if r.stars < 5)} below 5 stars")
     if ask_yes("Save this list as a CSV file (Excel, Google Sheets)?", default=False):
-        default = Path.home() / "Documents" / fleet.fleet_csv_name(save)
+        default = storage._documents() / fleet.fleet_csv_name(save)
         path = ask("File", str(default)).strip().strip('"') or str(default)
         try:
             n = fleet.write_fleet_csv(save, rows, path)

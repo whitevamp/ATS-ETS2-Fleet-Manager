@@ -2427,7 +2427,7 @@ class MainFrame(ttk.Frame):
             return
         path = filedialog.asksaveasfilename(
             title="Export the fleet list", defaultextension=".csv",
-            initialdir=str(Path.home() / "Documents"), initialfile=fleet.fleet_csv_name(self.save),
+            initialdir=str(storage._documents()), initialfile=fleet.fleet_csv_name(self.save),
             filetypes=[("CSV (Excel, Google Sheets)", "*.csv"), ("All files", "*.*")])
         if not path:
             return
