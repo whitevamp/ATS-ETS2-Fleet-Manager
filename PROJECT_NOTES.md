@@ -1558,7 +1558,9 @@ Done:
   game, edited, Write as new save -> listed and loaded. Cloud message reworded to say plainly it
   doesn't work with cloud saves and needs a profile with cloud sync off. An existing profile
   can be switched in game: edit profile > Connectivity > "Steam cloud synchronisation" (user's
-  screenshot); the app then finds it in the local profiles folder.
+  screenshot); the app then finds it in the local profiles folder. Confirmed in game twice by
+  the user (2026-12-09): untick it, close the game, open the save in the app again, Write as new
+  save -> listed and loads. No need to load the profile and save in game after unticking.
 - Check: one truck / trailer in assigned_/adopted_ of two drivers (player counts). None of the
   user's 30 real saves had it. Slot-count mismatch and dangling links were already checked.
 
