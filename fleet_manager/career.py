@@ -128,6 +128,136 @@ def apply(save, new):
     return out
 
 
+# ------------------------------------------------------------------ your day
+# Tiredness: player.driving_time and time_since_mandatory_break (minutes); a sleep brings both
+# back to 0. The police record: economy.police_offence_log, with detailed_history_entries[]
+# (police_offence_log_entry units) and per-kind offence_total_counts[] / offence_total_fines[].
+# Fines were paid when given, so clearing the record doesn't touch the bank. The clock:
+# economy.game_time in minutes (0 = Monday 00:00), copied to info.sii's "time"; it only moves
+# forward, as in the game. HQ: player.hq_city, one of the cities you own a garage in.
+DAY = 1440
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+CLOCK_CHOICES = [("Morning", 8), ("Noon", 12), ("Evening", 18), ("Night", 22)]
+
+
+def tired_minutes(save):
+    """Minutes driven since the last sleep (the bigger of the two counters)."""
+    return max(_int(save.player, "driving_time"), _int(save.player, "time_since_mandatory_break"))
+
+
+def rest(save):
+    """Rested, as after a sleep. Returns True if anything changed."""
+    changed = False
+    for f in ("driving_time", "time_since_mandatory_break"):
+        if save.player.get(f) is not None and _int(save.player, f):
+            save.player.set(f, "0")
+            changed = True
+    return changed
+
+
+def _police_log(save):
+    log = save.economy.get("police_offence_log")
+    return save.doc[log] if log and log in save.doc else None
+
+
+def offences(save):
+    """(offences on the record, their fines in total)."""
+    log = _police_log(save)
+    if log is None:
+        return 0, 0
+    n = sum(int(v or 0) for v in log.get_array("offence_total_counts") if str(v).lstrip("-").isdigit())
+    n = max(n, len(log.get_array("detailed_history_entries")))
+    fines = sum(int(v or 0) for v in log.get_array("offence_total_fines") if str(v).lstrip("-").isdigit())
+    return n, fines
+
+
+def clear_record(save):
+    """Clear the police record (the bank is left alone). Returns the offences cleared."""
+    log = _police_log(save)
+    n, _ = offences(save)
+    if log is None or not n:
+        return 0
+    entries = log.get_array("detailed_history_entries")
+    log.set_array("detailed_history_entries", [])
+    save.doc.remove_many([e for e in entries if e in save.doc])
+    for f in ("offence_total_counts", "offence_total_fines"):
+        log.set_array(f, ["0"] * len(log.get_array(f)))
+    return n
+
+
+def clock(save):
+    """(day number from 1, weekday name, 'HH:MM')."""
+    t = _int(save.economy, "game_time")
+    return t // DAY + 1, WEEKDAYS[(t // DAY) % 7], f"{t % DAY // 60:02d}:{t % 60:02d}"
+
+
+def on_job(save):
+    return any((save.player.get(k) or "null") != "null"
+               for k in ("current_job", "current_bus_job", "current_car_job"))
+
+
+def skip_to(save, hour):
+    """Move the clock forward to the next `hour`:00. Returns the minutes skipped."""
+    now = _int(save.economy, "game_time")
+    then = now - now % DAY + max(0, min(23, int(hour))) * 60
+    if then <= now:
+        then += DAY
+    save.economy.set("game_time", str(then))
+    return then - now
+
+
+# In every save looked at (13 profiles, both games) the HQ is the garage holding the player's
+# seat (driver_player in its drivers[]) with the player's truck in the same slot of vehicles[].
+# So moving the HQ moves that seat and truck to an empty slot (no truck, no driver) there.
+def _seat(save):
+    """(garage unit name, slot) of the player's seat, or (None, -1)."""
+    for g in save.garages():
+        if g.player_slot >= 0:
+            return g.name, g.player_slot
+    return None, -1
+
+
+def _empty_slot(save, garage):
+    u = save.doc[garage]
+    v, d = u.get_array("vehicles"), u.get_array("drivers")
+    return next((i for i in range(min(len(v), len(d))) if v[i] == "null" and d[i] == "null"), -1)
+
+
+def hq_choices(save):
+    """{city: why not (or "")} for every garage you own, except the current HQ."""
+    hq = save.player.get("hq_city")
+    out = {}
+    for g in save.garages():
+        if g.owned and g.city != hq:
+            out[g.city] = "" if _empty_slot(save, g.name) >= 0 else "no empty slot (no truck, no driver)"
+    return out
+
+
+def set_hq(save, city):
+    """Make `city` the headquarters: your seat and your truck move into an empty slot there."""
+    why = hq_choices(save).get(city)
+    if why is None:
+        raise ValueError(f"you don't own a garage in {city}" if save.player.get("hq_city") != city
+                         else f"{city} is already your headquarters")
+    if why:
+        raise ValueError(why)
+    src, slot = _seat(save)
+    dst = "garage." + city
+    i = _empty_slot(save, dst)
+    if src is not None:
+        su, du = save.doc[src], save.doc[dst]
+        sv, sd = su.get_array("vehicles"), su.get_array("drivers")
+        dv, dd = du.get_array("vehicles"), du.get_array("drivers")
+        dv[i], dd[i] = sv[slot], sd[slot]
+        sv[slot], sd[slot] = "null", "null"
+        su.set_array("vehicles", sv)
+        su.set_array("drivers", sd)
+        du.set_array("vehicles", dv)
+        du.set_array("drivers", dd)
+    save.player.set("hq_city", city)
+    return True
+
+
 # ------------------------------------------------------------------ quick fixes
 def pay_off_loans(save, charge):
     """Remove every bank loan. In Charge mode the money still owed comes off the bank balance
@@ -179,3 +309,62 @@ def clear_cargo_damage(save):
     for u in units:
         u.set("cargo_damage", "0")
     return len(units)
+
+
+# ------------------------------------------------------------------------- locked game screens
+# economy.screen_access_list holds the game's screens a career has NOT unlocked yet. The game
+# takes one off when the career first earns it while playing: Skills at the first level-up,
+# Truck Manager at the first truck bought, and so on. A screen left on the list stays greyed out
+# whatever else the save holds, so a level, truck, trailer, driver or agency added by this app
+# would leave its screen locked. Idea from Leon Larsson's truck-save-editor (MIT); our own code.
+TRUCK_CAREER_FIELDS = ("experience_points", "adr") + tuple(f for f, _ in TRUCK_SKILLS)
+COACH_CAREER_FIELDS = ("bus_experience_points",) + tuple(f for f, _ in COACH_SKILLS)
+EARNED_SCREENS = (   # (what earns them, screens)
+    ("Skills", ("screen.skills",)),
+    ("Coach skills", ("screen.bus.skills",)),
+    ("Truck Manager", ("screen.truckman", "truck.upgrades", "truck.diag", "jobs.company")),
+    ("Trailer Manager", ("screen.trailerman", "trailer.upgrades")),
+    ("Driver Manager", ("screen.driverman",)),
+    ("Recruitment agencies", ("screen.recruit",)),
+)
+
+
+def _has_any(save, fields):
+    for f in fields:
+        try:
+            if int(save.economy.get(f, "0") or 0) > 0:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def _earned(save):
+    """{label: earned?} for EARNED_SCREENS, from what the career holds."""
+    pl, doc = save.player, save.doc
+    hired = any(d in doc and doc[d].type == "driver_ai" for d in pl.get_array("drivers"))
+    return {"Skills": _has_any(save, TRUCK_CAREER_FIELDS),
+            "Coach skills": _has_any(save, COACH_CAREER_FIELDS),
+            "Truck Manager": bool(pl.get_array("trucks")),
+            "Trailer Manager": bool(pl.get_array("trailers")),
+            "Driver Manager": hired,
+            "Recruitment agencies": bool(save.economy.get_array("unlocked_recruitments"))}
+
+
+def locked_earned(save):
+    """Labels of screens the career has earned but the game still has locked."""
+    locked = {x.strip('"') for x in save.economy.get_array("screen_access_list")}
+    earned = _earned(save)
+    return [label for label, screens in EARNED_SCREENS
+            if earned[label] and any(s in locked for s in screens)]
+
+
+def unlock_earned_screens(save):
+    """Take the earned screens off the locked list, as the game would have. Returns their labels."""
+    labels = locked_earned(save)
+    if not labels:
+        return []
+    off = {s for label, screens in EARNED_SCREENS if label in labels for s in screens}
+    a = save.economy.get_array("screen_access_list")
+    save.economy.set_array("screen_access_list", [x for x in a if x.strip('"') not in off])
+    return labels

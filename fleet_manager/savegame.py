@@ -210,7 +210,10 @@ class SaveGame:
     # info.sii field -> how to compute it from the save
     INFO_FIELDS = {
         "info_money_account": lambda s: str(s.money),
-        "info_players_experience": lambda s: s.economy.get("experience_points"),
+        # truck + coach XP (Truck Save Editor's notes); "time" is the game clock
+        "info_players_experience": lambda s: str(int(s.economy.get("experience_points") or 0)
+                                                 + int(s.economy.get("bus_experience_points") or 0)),
+        "time": lambda s: s.economy.get("game_time"),
         "info_unlocked_recruitments": lambda s: str(len(s.economy.get_array("unlocked_recruitments"))),
         "info_unlocked_dealers": lambda s: str(len(s.economy.get_array("unlocked_dealers"))),
         "info_visited_cities": lambda s: str(len(s.economy.get_array("visited_cities"))),

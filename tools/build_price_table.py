@@ -8,7 +8,7 @@ own part definitions carry the price:  /def/vehicle/.../<part>.sii  ->  price: 6
     python tools\\build_price_table.py ETS2 D:\\my_extracted_ets2
     python tools\\build_price_table.py --compat-only     (only the parts map, compat_<game>.json.gz)
     python tools\\build_price_table.py --hookups-only    (only hookups_<game>.json.gz, from the game)
-    python tools\\build_price_table.py --levels-only     (only the XP-per-level tables, into parts_info)
+    python tools\\build_price_table.py --names-only      (only level tables, cargo and company names)
 
 Writes fleet_manager/data/parts_<game>.json.gz : {"/def/vehicle/...sii": price, ...}
 and parts_info_<game>.json.gz : details the game shows for a truck (engine power/torque lines,
@@ -58,8 +58,10 @@ def read_locale(game):
         return {}
     out = {}
     with HashFS(arc) as fs:
-        files = ["locale/common.sui"] + [f"locale/{LANG}/{n}" for n in fs.listdir(f"locale/{LANG}")
-                                         if not n.startswith("/")]
+        # *override* files last: they win (ATS renames ranks there - "Professional" at level 20)
+        names = sorted((n for n in fs.listdir(f"locale/{LANG}") if not n.startswith("/")),
+                       key=lambda n: "override" in n)
+        files = ["locale/common.sui"] + [f"locale/{LANG}/{n}" for n in names]
         for f in files:
             text = fs.read(f).decode("utf-8-sig", "replace")
             for k, v in KEYVAL.findall(text):
@@ -158,15 +160,46 @@ def read_levels(src, loc):
     return out
 
 
-def build_levels(game, src):
-    """--levels-only: put the level tables into the existing parts_info_<game>.json.gz."""
+CARGO_UNIT = re.compile(r"cargo_data\s*:\s*cargo\.(\w+)")
+COMPANY_UNIT = re.compile(r"company_permanent\s*:\s*company\.permanent\.(\w+)")
+QUOTED_NAME = re.compile(r'^\s*name\s*:\s*"([^"]*)"', re.M)
+
+
+def read_unit_names(folder, unit, loc):
+    """{token: English name} from def/cargo/*.sui (name "@@cn_apples@@") or def/company/*.sui
+    (name "18 Wheels") - what the delivery log shows."""
+    out = {}
+    if not folder.is_dir():
+        return out
+    for f in sorted(folder.glob("*.sui")):
+        text = f.read_text(encoding="utf-8-sig", errors="replace")
+        m, n = unit.search(text), QUOTED_NAME.search(text)
+        if m and n:
+            name = n.group(1)
+            key = re.fullmatch(r"@@(\w+)@@", name)
+            out[m.group(1)] = loc.get(key.group(1), name) if key else name
+    return out
+
+
+def read_names(src, loc):
+    """The parts_info entries that only need the defs and the locale: level tables, cargo and
+    company names."""
+    return {"_levels": read_levels(src, loc),
+            "_cargo": read_unit_names(src / "def" / "cargo", CARGO_UNIT, loc),
+            "_companies": read_unit_names(src / "def" / "company", COMPANY_UNIT, loc)}
+
+
+def build_names(game, src):
+    """--names-only: put the level tables and cargo / company names into the existing
+    parts_info_<game>.json.gz (the rest of it is left as it is)."""
     f = OUT / f"parts_info_{game.lower()}.json.gz"
     with gzip.open(f, "rt", encoding="utf-8") as fh:
         info = json.load(fh)
-    info["_levels"] = read_levels(src, read_locale(game))
+    info.update(read_names(src, read_locale(game)))
     with gzip.open(f, "wt", encoding="utf-8") as fh:
         json.dump(info, fh, separators=(",", ":"), sort_keys=True)
-    print(f"  {game}: levels " + ", ".join(f"{k} {len(v['xp'])}" for k, v in info["_levels"].items()))
+    print(f"  {game}: levels " + ", ".join(f"{k} {len(v['xp'])}" for k, v in info["_levels"].items())
+          + f"; {len(info['_cargo'])} cargo names, {len(info['_companies'])} company names")
 
 
 def read_agencies(game):
@@ -487,7 +520,7 @@ def build(game, src):
     info["_locale"] = {k: loc[k] for k in sorted(used) if k in loc}
     info["_cities"] = read_cities(src, loc)
     info["_drivers"] = read_driver_names(game)
-    info["_levels"] = read_levels(src, loc)
+    info.update(read_names(src, loc))
     agencies = read_agencies(game)
     if agencies is None:  # keep the list from the last build
         from fleet_manager.savegame import part_info
@@ -512,10 +545,10 @@ def build(game, src):
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a not in ("--compat-only", "--hookups-only", "--levels-only")]
+    args = [a for a in sys.argv[1:] if a not in ("--compat-only", "--hookups-only", "--names-only")]
     step = (build_compat if "--compat-only" in sys.argv else
             build_hookups if "--hookups-only" in sys.argv else
-            build_levels if "--levels-only" in sys.argv else build)
+            build_names if "--names-only" in sys.argv else build)
     if len(args) == 2:
         step(args[0].upper(), Path(args[1]))
     else:

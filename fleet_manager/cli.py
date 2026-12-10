@@ -7,7 +7,7 @@ from pathlib import Path
 from collections import Counter
 
 from . import bank, career, fleet, mods, storage, unlocks
-from .savegame import SaveGame
+from .savegame import SaveGame, city_name
 
 APP = "ATS/ETS2 Fleet Manager"
 
@@ -614,18 +614,19 @@ def sell(save, state):
 
 def fleet_list(save):
     rows = fleet.fleet_rows(save)
-    a = ask("Sort by [N]ame, [S]ells for, [R]epair, [C]ondition, [T]otal restore", "n").lower()[:1]
+    a = ask("Sort by [N]ame, [S]ells for, [R]epair, [C]ondition, [T]otal restore, [P]rofit", "n").lower()[:1]
     key = {"s": lambda r: -r.sells, "r": lambda r: -r.repair, "c": lambda r: r.stars,
-           "t": lambda r: -r.restore}.get(a, lambda r: (r.kind, r.name.lower()))
+           "t": lambda r: -r.restore, "p": lambda r: -(r.profit or 0)}.get(a, lambda r: (r.kind, r.name.lower()))
     km = "km" if save.game == "ETS2" else "miles"
     dist = (lambda k: k) if save.game == "ETS2" else (lambda k: round(k * 0.621371))
     print(f"\n  {'type':<8}{'vehicle':<34}{'plate':<12}{km:>10}  {'cond':<6}{'dmg':>5}"
-          f"{'repair':>11}{'sells for':>13}{'restore':>13}")
+          f"{'repair':>11}{'sells for':>13}{'restore':>13}{'profit':>14}")
     rows = sorted(rows, key=key)
     for r in rows:
         print(f"  {r.kind:<8}{r.name[:33]:<34}{(r.plate or '-')[:11]:<12}{dist(r.km):>10,}  {r.stars}/5   "
               f"{'' if r.damage is None else str(r.damage) + '%':>4}{money(save, r.repair) if r.repair else '-':>11}"
-              f"{money(save, r.sells):>13}{money(save, r.restore):>13}")
+              f"{money(save, r.sells):>13}{money(save, r.restore):>13}"
+              f"{'-' if r.profit is None else money(save, r.profit):>14}")
     print(f"  {len(rows)} in all - sells for {money(save, sum(r.sells for r in rows))}, "
           f"{sum(1 for r in rows if r.repair)} to repair ({money(save, sum(r.repair for r in rows))}), "
           f"{sum(1 for r in rows if r.stars < 5)} below 5 stars")
@@ -839,6 +840,37 @@ def open_bank(save, state):
     print(f"  Bank screen unlocked, loan limit {money(save, bank.loan_limit(save))}. Use W to write the save.")
 
 
+def show_stats(save):
+    """[S] The career in numbers and the latest deliveries (only reads the save)."""
+    from . import stats
+    g = save.game
+    ds = stats.deliveries(save)
+    sm = stats.summary(save, ds)
+    dist = (lambda km: f"{km:,} km") if g == "ETS2" else (lambda km: f"{round(km * 0.621371):,} miles")
+    print(f"\n  Deliveries: {sm['deliveries']:,}, earned {money(save, sm['income'])} and {sm['xp']:,} XP, "
+          f"{dist(sm['km'])} with cargo")
+    print(f"  Average delivery: {money(save, sm['avg_income'])}, {dist(sm['avg_km'])}   Damaged cargo: "
+          f"{sm['damaged']:,}   Jobs cancelled: {sm['cancelled']:,}")
+    fuel = (f"{sm['fuel_litres']:,} litres" if g == "ETS2"
+            else f"{round(sm['fuel_litres'] * 0.264172):,} gallons")
+    print(f"  Driven in all: {dist(sm['driven_km'])}   Fuel bought: {fuel}   "
+          f"Days on the road: {sm['days']:,}")
+    if sm["top_cargo"]:
+        print("  Most hauled: " + ", ".join(f"{stats.cargo_name(g, c)} ({n})" for c, n in sm["top_cargo"]))
+    te = stats.truck_earnings(save)
+    best = sorted(((u, e) for u, e in te.items() if e.days), key=lambda x: x[1].profit, reverse=True)[:5]
+    if best:
+        print("  Most profitable trucks (from the game's profit log):")
+        for u, e in best:
+            print(f"    {fleet.truck_name(save, u)[:40]:<41}{money(save, e.profit):>16}")
+    n = ask_int("Show how many of the latest deliveries (0 = none)", 0, max(0, len(ds)), min(20, len(ds)))
+    for d in ds[:n]:
+        frm = stats.place(g, d.from_company, d.from_city) or "Special transport"
+        to = stats.place(g, d.to_company, d.to_city) or "Special transport"
+        print(f"  day {d.day + 1:>5}  {frm[:30]:<31}-> {to[:30]:<31}{stats.cargo_name(g, d.cargo)[:24]:<25}"
+              f"{money(save, d.income):>13}  {dist(d.km)}" + (f"  damage {d.damage:.1%}" if d.damage else ""))
+
+
 def career_menu(save, state):
     """[P] Your own money, level, skills, ADR classes, coach level and skills; quick fixes."""
     def lvl(kind, xp):
@@ -879,12 +911,55 @@ def career_menu(save, state):
         n_loans = len(save.bank.get_array("loans"))
         print(f"  Loans: {n_loans} ({money(save, bank.owed(save))} owed)   Tanks not full: "
               f"{len(career.needs_fuel(save))}   Trailers with cargo damage: {len(career.damaged_cargo(save))}")
+        tired = career.tired_minutes(save)
+        n_off, fines = career.offences(save)
+        day, wd, hm = career.clock(save)
+        hq = save.player.get("hq_city")
+        print(f"  Your day: driving since last sleep {tired // 60} h {tired % 60:02d} min   Police record: "
+              f"{n_off} offence(s)   Clock: day {day}, {wd} {hm}"
+              + ("  (on a job)" if career.on_job(save) else "")
+              + f"   Headquarters: {city_name(save.game, hq) if hq else '-'}")
         coach = "   [7] Coach level   [8] Coach skills" if c["bus_xp"] is not None else ""
         print(f"[1] Bank balance   [2] Level   [3] XP   [4] Skills   [5] ADR classes   [6] All skills to max{coach}\n"
-              "[L] Pay off loans   [F] Refuel your vehicles   [D] Clear cargo damage   [Enter] Back")
+              "[L] Pay off loans   [F] Refuel your vehicles   [D] Clear cargo damage   [U] Unlock earned game screens\n"
+              "[R] Rest   [C] Clear police record   [T] Move the clock   [H] Move headquarters   [Enter] Back")
         k = ask("Choose").lower()
         if not k:
             return
+        if k == "r":
+            done(["rested"] if career.rest(save) else [])
+            continue
+        if k == "u":
+            lk = career.unlock_earned_screens(save)
+            if not lk:
+                print("  No earned screen is locked. (Write save unlocks them anyway.)")
+            done(["game screens unlocked: " + ", ".join(lk)] if lk else [])
+            continue
+        if k == "c":
+            n = career.clear_record(save)
+            done([f"police record cleared ({n} offence(s))"] if n else [])
+            continue
+        if k == "t":
+            for i, (name, hour) in enumerate(career.CLOCK_CHOICES, 1):
+                print(f"  {i}. {name} ({hour:02d}:00)")
+            i = ask_int("Move the clock forward to", 1, len(career.CLOCK_CHOICES), 1)
+            if career.on_job(save) and not ask_yes("You are on a job - this can make it late. Go on?"):
+                continue
+            career.skip_to(save, career.CLOCK_CHOICES[i - 1][1])
+            day, wd, hm = career.clock(save)
+            done([f"clock -> day {day}, {wd} {hm}"])
+            continue
+        if k == "h":
+            ch = career.hq_choices(save)
+            free = sorted((x for x, why in ch.items() if not why), key=lambda x: city_name(save.game, x))
+            if not free:
+                print("  No other garage of yours has an empty slot (no truck, no driver).")
+                continue
+            city = pick("New headquarters (your seat and your truck move there)", free,
+                        lambda x: city_name(save.game, x))
+            career.set_hq(save, city)
+            done([f"headquarters -> {city_name(save.game, city)}"])
+            continue
         if k == "1":
             v = number("Bank balance", c["money"], 10 ** 15)
             if v is not None:
@@ -1026,6 +1101,9 @@ def write(save, state, force=False):
     print(f"  Backup of the original save: {dest}")
     out = storage.write_save(save)
     print(f"  Written: {out}  (and the info.sii summary)")
+    if getattr(save, "screens_unlocked", None):
+        print("  Game screens unlocked (earned, but the game still had them greyed out): "
+              + ", ".join(save.screens_unlocked))
     mw = getattr(save, "mods_written", None)
     if isinstance(mw, Exception):
         print(f"  Switching the mods on in profile.sii failed: {mw} - switch them on in the game's Mod Manager.")
@@ -1122,7 +1200,7 @@ def main(argv=None):
         print(f"\n  Bank {money(save, save.money)}   Money: {money_mode(state)}")
         print(f"[1] Buy trucks   [2] Buy trailers   [3] Show garages   [4] Used trucks   [5] Used trailers   [6] Copy from save\n"
               f"[7] Swap parts   [8] Sell   [F] Repair fleet   [L] Fleet list   [G] Fleet map   [9] Drivers   [V] Cars & buses   [O] Mods list   [U] Unlock dealers\n"
-              f"[P] Career (money, level, skills)   [A] Unlock agencies   "
+              f"[P] Career (money, level, skills, your day)   [S] Statistics   [A] Unlock agencies   "
               f"[C] Visit all cities   [B] Open bank   [M] Free/Charge   [W] Write save   [R] Restore backup   [Q] Quit{pending}")
         c = ask("Choose").lower()
         if c == "m":
@@ -1158,6 +1236,8 @@ def main(argv=None):
             motors_menu(save, state)
         elif c == "o":
             show_mods(save)
+        elif c == "s":
+            show_stats(save)
         elif c == "p":
             career_menu(save, state)
         elif c == "b":

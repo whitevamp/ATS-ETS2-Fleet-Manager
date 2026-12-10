@@ -8,8 +8,8 @@ from collections import Counter
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import bank, career, fleet, ledger, mods, storage, unlocks
-from .savegame import LARGE_SLOTS, SaveGame
+from . import bank, career, fleet, ledger, mods, stats, storage, unlocks
+from .savegame import LARGE_SLOTS, SaveGame, city_name
 
 APP = "ATS/ETS2 Fleet Manager"
 ALL_AXLES = "All axles"
@@ -20,6 +20,18 @@ S = 1.0  # display scaling, set when the window opens
 
 def money(game, n):
     return f"{'-' if n < 0 else ''}{'$' if game == 'ATS' else '€'}{abs(n):,}"
+
+
+def earnings_rows(s, unit):
+    """Hover-card lines: what the truck earned in the game's profit log (nothing if it has none)."""
+    e = stats.truck_earnings_of(s, unit)
+    if not e or not e.days:
+        return []
+    km = f"{e.km:,} km" if s.game == "ETS2" else f"{round(e.km * 0.621371):,} miles"
+    return [("Profit", f"{money(s.game, e.profit)}  ({e.days} day(s) in the game's profit log)"),
+            ("", f"revenue {money(s.game, e.revenue)} - driver {money(s.game, e.wage)} - "
+                 f"upkeep {money(s.game, e.maintenance)} - fuel {money(s.game, e.fuel)}"),
+            ("", f"{e.loads:,} load(s), {km}")]
 
 
 def service_rows(s, unit):
@@ -321,20 +333,22 @@ class MainFrame(ttk.Frame):
         self.warn_lbl = ttk.Label(head, foreground="#a15c00", wraplength=int(1400 * S))
         self.warn_lbl.pack(anchor="w")
 
+        # ---- bottom bar: packed before the body so a short window shrinks the body, never the bar
+        bar = ttk.Frame(self)
+        bar.pack(side="bottom", fill="x")
         body = ttk.PanedWindow(self, orient="horizontal")
         body.pack(fill="both", expand=True, pady=10)
         body.add(self.build_garages(body), weight=1)
         body.add(self.build_tabs(body), weight=1)
 
-        # ---- bottom bar
-        bar = ttk.Frame(self)
-        bar.pack(fill="x")
-        self.changes_lbl = ttk.Label(bar, text="No changes yet.")
-        self.changes_lbl.pack(side="left")
+        # buttons first, so a long list of changes can never push them out of the window
         ttk.Button(bar, text="Open another save", command=self.other_save).pack(side="right")
         ttk.Button(bar, text="Restore a backup...", command=self.restore).pack(side="right", padx=8)
         self.write_btn = ttk.Button(bar, text="Write save", style="Big.TButton", command=self.write)
         self.write_btn.pack(side="right", padx=8)
+        self.changes_lbl = ttk.Label(bar, text="No changes yet.", justify="left")
+        self.changes_lbl.pack(side="left", fill="x", expand=True)
+        self.changes_lbl.bind("<Configure>", lambda e: self.changes_lbl.configure(wraplength=max(200, e.width - 4)))
 
         self.refresh_all()
 
@@ -527,6 +541,7 @@ class MainFrame(ttk.Frame):
         nb.add(self.build_sell_tab(nb), text="  Sell  ")
         nb.add(self.build_repair_tab(nb), text="  Repair  ")
         nb.add(self.build_fleet_tab(nb), text="  Fleet  ")
+        nb.add(self.build_stats_tab(nb), text="  Statistics  ")
         nb.add(self.build_motor_tab(nb), text="  Cars & buses  ")
         nb.add(self.build_driver_tab(nb), text="  Drivers  ")
         nb.add(self.build_career_tab(nb), text="  Career  ")
@@ -538,7 +553,112 @@ class MainFrame(ttk.Frame):
         # the fleet overview is built when its tab is shown (a few seconds in a fleet of thousands)
         self.tabs = nb
         nb.bind("<<NotebookTabChanged>>", lambda e: self.fill_fleet(), add="+")
+        nb.bind("<<NotebookTabChanged>>", lambda e: self.fill_stats(), add="+")
         return nb
+
+    # ------------------------------------------------------------ statistics (read only)
+    STATS_COLS = (("day", "Day", 40, "e"), ("from", "From", 140, "w"), ("to", "To", 140, "w"),
+                  ("cargo", "Cargo", 130, "w"), ("income", "Income", 85, "e"), ("xp", "XP", 60, "e"),
+                  ("km", "km", 55, "e"), ("damage", "Damage", 55, "e"), ("truck", "Truck", 120, "w"),
+                  ("kind", "Job", 95, "w"))
+
+    def build_stats_tab(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        self.stats_tab = f
+        ttk.Label(f, foreground="#666", justify="left", wraplength=int(760 * S), text=(
+            "Your career in numbers and every delivery in the game's delivery log, newest first. "
+            "Click a heading to sort. Only reads the save. Truck and driver profits are on the Fleet "
+            "and Drivers tabs.")).pack(anchor="w", pady=(0, 6))
+        self.stats_sum = ttk.Label(f, justify="left", font=("Segoe UI", 10))
+        self.stats_sum.pack(anchor="w", pady=(0, 6))
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(0, 4))
+        ttk.Label(row, text="Find:").pack(side="left")
+        self.stats_find = tk.StringVar()
+        e = ttk.Entry(row, textvariable=self.stats_find, width=28)
+        e.pack(side="left", padx=4)
+        e.bind("<KeyRelease>", lambda ev: self.show_stats())
+        self.stats_damaged = tk.BooleanVar()
+        ttk.Checkbutton(row, text="Only damaged cargo", variable=self.stats_damaged,
+                        command=self.show_stats).pack(side="left", padx=12)
+        self.stats_count = ttk.Label(row, foreground="#666")
+        self.stats_count.pack(side="left", padx=8)
+        box = ttk.Frame(f)
+        box.pack(fill="both", expand=True)
+        tv = ttk.Treeview(box, columns=[c for c, *_ in self.STATS_COLS], show="headings")
+        for c, title, w, a in self.STATS_COLS:
+            tv.heading(c, text=title, command=lambda c=c: self.sort_stats(c))
+            tv.column(c, width=int(w * S), anchor=a, stretch=c in ("from", "to"))
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.stats_tv = tv
+        self.stats_rows, self.stats_for = None, None
+        self.stats_sort, self.stats_desc = "day", True
+        return f
+
+    def fill_stats(self, force=False):
+        """Read the delivery log the first time the tab is shown for this save."""
+        if not hasattr(self, "tabs") or self.tabs.select() != str(self.stats_tab):
+            return
+        if force or self.stats_for is not self.save:
+            s, g = self.save, self.save.game
+            with self.busy("Reading the delivery log..."):
+                ds = stats.deliveries(s)
+                sm = stats.summary(s, ds)
+                self.stats_rows = [{
+                    "d": d, "day": d.day + 1, "from": stats.place(g, d.from_company, d.from_city) or "Special transport",
+                    "to": stats.place(g, d.to_company, d.to_city) or "Special transport",
+                    "cargo": stats.cargo_name(g, d.cargo), "income": d.income, "xp": d.xp, "km": d.km,
+                    "damage": d.damage, "truck": stats.truck_label(d.truck), "kind": stats.kind_label(d.kind)}
+                    for d in ds]
+            self.stats_for = s
+            dist = (lambda km: f"{km:,} km") if g == "ETS2" else (lambda km: f"{round(km * 0.621371):,} miles")
+            top = ", ".join(f"{stats.cargo_name(g, c)} ({n})" for c, n in sm["top_cargo"]) or "-"
+            self.stats_sum.configure(text=(
+                f"Deliveries: {sm['deliveries']:,}   -   earned {money(g, sm['income'])} and "
+                f"{sm['xp']:,} XP from them   -   {dist(sm['km'])} with cargo\n"
+                f"Average delivery: {money(g, sm['avg_income'])}, {dist(sm['avg_km'])}   -   with damaged "
+                f"cargo: {sm['damaged']:,}   -   jobs cancelled: {sm['cancelled']:,}\n"
+                f"Driven in all: {dist(sm['driven_km'])}   -   fuel bought: "
+                + (f"{sm['fuel_litres']:,} litres" if g == "ETS2" else f"{round(sm['fuel_litres'] * 0.264172):,} gallons")
+                + "   -   "
+                f"days on the road: {sm['days']:,}\n"
+                f"Most hauled: {top}"))
+            self.stats_tv.heading("km", text="km" if g == "ETS2" else "miles")
+        self.show_stats()
+
+    def sort_stats(self, col):
+        self.stats_desc = (not self.stats_desc) if self.stats_sort == col else col in (
+            "day", "income", "xp", "km", "damage")
+        self.stats_sort = col
+        self.show_stats()
+
+    def show_stats(self):
+        if self.stats_rows is None:
+            return
+        g = self.save.game
+        find = self.stats_find.get().strip().lower()
+        rows = [r for r in self.stats_rows
+                if (not self.stats_damaged.get() or r["damage"] > 0)
+                and (not find or find in f"{r['from']} {r['to']} {r['cargo']} {r['truck']} {r['kind']}".lower())]
+        col = self.stats_sort
+        num = col in ("day", "income", "xp", "km", "damage")
+        rows.sort(key=(lambda r: (r[col], r["d"].ended)) if num else (lambda r: str(r[col]).lower()),
+                  reverse=self.stats_desc)
+        tv = self.stats_tv
+        tv.delete(*tv.get_children())
+        dist = (lambda km: f"{km:,}") if g == "ETS2" else (lambda km: f"{round(km * 0.621371):,}")
+        for i, r in enumerate(rows[:5000]):       # a long career: the first 5,000 of the sort
+            tv.insert("", "end", iid=str(i), values=(
+                r["day"], r["from"], r["to"], r["cargo"], money(g, r["income"]), f"{r['xp']:,}",
+                dist(r["km"]), f"{r['damage']:.1%}" if r["damage"] else "-", r["truck"], r["kind"]))
+        for c, title, *_ in self.STATS_COLS:
+            t = ("km" if g == "ETS2" else "miles") if c == "km" else title
+            tv.heading(c, text=t + ((" ▼" if self.stats_desc else " ▲") if c == col else ""))
+        more = f" (showing the first 5,000)" if len(rows) > 5000 else ""
+        self.stats_count.configure(text=f"{len(rows):,} of {len(self.stats_rows):,} deliveries{more}")
 
     def template_tree(self, parent, kind, multi=None, height=9, src=None, sells=False):
         """A vehicle list. src: a function returning the SaveGame it lists (default: this save).
@@ -677,7 +797,7 @@ class MainFrame(ttk.Frame):
             return None
         rows = [("Plate", t.plate or "-"), ("Parked in", t.garage or "-")]
         if kind == "truck":
-            rows += fleet.truck_details(s, unit, None) + service_rows(s, unit)
+            rows += fleet.truck_details(s, unit, None) + service_rows(s, unit) + earnings_rows(s, unit)
             name = fleet.truck_name(s, unit)
         else:
             rows += fleet.trailer_details(s, unit) + service_rows(s, unit)
@@ -2142,10 +2262,11 @@ class MainFrame(ttk.Frame):
         self.refresh_all()
 
     # ------------------------------------------------------------ fleet overview
-    FLEET_COLS = (("kind", "Type", 60, "w"), ("model", "Vehicle", 230, "w"), ("plate", "Plate", 85, "w"),
-                  ("where", "Where", 100, "w"), ("km", "km", 80, "e"), ("stars", "Condition", 80, "w"),
-                  ("damage", "Damage", 60, "e"), ("repair", "Repair", 80, "e"), ("sells", "Sells for", 125, "e"),
-                  ("restore", "Total Restore", 95, "e"), ("price", "New price", 90, "e"))
+    FLEET_COLS = (("kind", "Type", 55, "w"), ("model", "Vehicle", 190, "w"), ("plate", "Plate", 80, "w"),
+                  ("where", "Where", 95, "w"), ("km", "km", 70, "e"), ("stars", "Condition", 80, "w"),
+                  ("damage", "Damage", 60, "e"), ("repair", "Repair", 80, "e"), ("sells", "Sells for", 110, "e"),
+                  ("restore", "Total Restore", 95, "e"), ("price", "New price", 90, "e"),
+                  ("profit", "Profit", 95, "e"))
 
     def build_fleet_tab(self, nb):
         f = ttk.Frame(nb, padding=10)
@@ -2179,7 +2300,9 @@ class MainFrame(ttk.Frame):
             tv.heading(c, text=title, command=lambda c=c: self.sort_fleet(c))
             tv.column(c, width=int(w * S), anchor=a, stretch=(c == "model"))
         sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
-        tv.configure(yscrollcommand=sb.set)
+        hs = ttk.Scrollbar(box, orient="horizontal", command=tv.xview)
+        tv.configure(yscrollcommand=sb.set, xscrollcommand=hs.set)
+        hs.pack(side="bottom", fill="x")     # for a narrow window: the right-hand columns
         tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
         self.fleet_tv = tv
@@ -2237,6 +2360,8 @@ class MainFrame(ttk.Frame):
             key = lambda r: (getattr(r, attr) is None, getattr(r, attr) or 0) \
                 if attr not in ("kind", "name", "plate", "where") else str(getattr(r, attr)).lower()
             rows = sorted(rows, key=key, reverse=self.fleet_desc)
+            if attr not in ("kind", "name", "plate", "where"):   # no value (a trailer's damage, no profit log): last
+                rows = [r for r in rows if getattr(r, attr) is not None] + [r for r in rows if getattr(r, attr) is None]
         self.fleet_shown = rows   # what Export saves: this filter, this order
         tv = self.fleet_tv
         keep = set(tv.selection())
@@ -2248,7 +2373,8 @@ class MainFrame(ttk.Frame):
                 r.kind.capitalize(), r.name, r.plate or "-", r.where or "-", dist(r.km),
                 fleet.star_text(r.stars), "" if r.damage is None else f"{r.damage}%",
                 money(g, r.repair) if r.repair else "-", money(g, r.sells) + ("  (added free)" if r.free else ""),
-                "like new" if r.like_new else money(g, r.restore), money(g, r.price)))
+                "like new" if r.like_new else money(g, r.restore), money(g, r.price),
+                "-" if r.profit is None else money(g, r.profit)))
         sel = [u for u in keep if tv.exists(u)]
         if sel:
             tv.selection_set(sel)
@@ -2263,13 +2389,18 @@ class MainFrame(ttk.Frame):
             self.fleet_sum.configure(text=empty[show])
             return
         worn = [r for r in rows if not r.like_new]
+        earning = [r for r in rows if r.profit is not None]
+        profit = (f"\nProfit of the {len(earning)} truck(s) with a record in the game's profit log: "
+                  f"{money(g, sum(r.profit for r in earning))}   (hover a truck for its revenue and costs)"
+                  if earning else "")
         self.fleet_sum.configure(text=(
             f"{len(rows)} shown ({counts or 'none'})\n"
             f"Sells for {money(g, sum(r.sells for r in rows))} in all   -   new price "
             f"{money(g, sum(r.price for r in rows))}\n"
             f"Damaged (Repair): {sum(1 for r in rows if r.repair)}, {money(g, sum(r.repair for r in rows))} "
             f"before any coinsurance   -   not like new (Total Restore): {len(worn)}, "
-            f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"))
+            f"{money(g, sum(r.restore for r in worn))}   -   below 5 stars: {sum(1 for r in rows if r.stars < 5)}"
+            + profit))
 
     def street_map_dialog(self):
         """The Offline street map window (one at a time; it stays open while it downloads)."""
@@ -2597,7 +2728,7 @@ class MainFrame(ttk.Frame):
         short = {"long_dist": "Long", "heavy": "Valu", "fragile": "Frag", "urgent": "JIT",
                  "mechanical": "Eco", "adr": "ADR"}
         cols += [(k, 37, short[k], "center") for k, _ in fleet.SKILLS]
-        cols += [("xp", 66, "XP", "e"), ("train", 86, "Training", "w")]
+        cols += [("xp", 66, "XP", "e"), ("profit", 90, "Profit", "e"), ("train", 86, "Training", "w")]
         tv = ttk.Treeview(box, columns=[c[0] for c in cols], show="headings", height=8, selectmode="extended")
         self.hired_titles = {c: t for c, _, t, _ in cols}
         self.hired_sort, self.hired_desc = "rating", True
@@ -2734,7 +2865,7 @@ class MainFrame(ttk.Frame):
         if self.hired_sort == col:
             self.hired_desc = not self.hired_desc
         else:
-            self.hired_sort, self.hired_desc = col, col in ("rating", "xp") or col in dict(fleet.SKILLS)
+            self.hired_sort, self.hired_desc = col, col in ("rating", "xp", "profit") or col in dict(fleet.SKILLS)
         self.fill_hired()
 
     def fill_hired(self):
@@ -2744,7 +2875,10 @@ class MainFrame(ttk.Frame):
         tv.delete(*tv.get_children())
         rows = fleet.hired_drivers(self.save, self.ticked or None)
         names = {}
+        earned = stats.driver_earnings(self.save)
         for r in rows:
+            e = earned.get(r["driver"])
+            r["profit"] = e.profit if e and e.days else None
             r["glabel"] = self.save.garage(r["garage"]).label
             t = r["truck"]
             if t and t not in names:
@@ -2759,11 +2893,14 @@ class MainFrame(ttk.Frame):
         col = self.hired_sort
         key = {"name": lambda r: r["name"].lower(), "garage": lambda r: fleet.name_key(r["glabel"]),
                "truck": lambda r: r["tname"].lower(), "rating": lambda r: (r["rating"], r["xp"]),
-               "xp": lambda r: r["xp"], "train": lambda r: r["train"]}.get(col, lambda r: (r["skills"].get(col, 0), r["rating"]))
+               "xp": lambda r: r["xp"], "train": lambda r: r["train"],
+               "profit": lambda r: (r["profit"] is not None, r["profit"] or 0)}.get(col, lambda r: (r["skills"].get(col, 0), r["rating"]))
         rows.sort(key=key, reverse=self.hired_desc)
         for r in rows:
             tv.insert("", "end", iid=r["driver"], values=[r["name"], r["glabel"], r["tname"], f"{r['rating']:.1f}"]
-                      + [r["skills"][k] for k, _ in fleet.SKILLS] + [f"{r['xp']:,}", r["train"]])
+                      + [r["skills"][k] for k, _ in fleet.SKILLS]
+                      + [f"{r['xp']:,}", "-" if r["profit"] is None else money(self.save.game, r["profit"]),
+                         r["train"]])
         tv.selection_set([r["driver"] for r in rows if r["driver"] in keep])
         for c, t in self.hired_titles.items():
             tv.heading(c, text=t + ((" ▼" if self.hired_desc else " ▲") if c == col else ""))
@@ -3536,8 +3673,11 @@ class MainFrame(ttk.Frame):
 
     # ------------------------------------------------------------ career
     def build_career_tab(self, nb):
-        """Your own money, level and skills (the economy unit), and three quick fixes."""
-        f = ttk.Frame(nb, padding=10)
+        """Your own money, level and skills (the economy unit), your day and the quick fixes.
+        Scrolls: with the Coaches DLC box it is taller than a smaller window."""
+        outer, f = scroll_area(nb)
+        f.configure(padding=10)
+        self._career_outer = outer
         ttk.Label(f, wraplength=int(760 * S), justify="left", text=(
             "Your own career: what the game shows on your profile and skills screen. Change the "
             "values, press Apply, then Write save. These changes are the same in Free and Charge "
@@ -3565,7 +3705,7 @@ class MainFrame(ttk.Frame):
             en = ttk.Entry(parent, textvariable=xp_var, width=18)
             en.grid(row=r + 1, column=1, sticky="w", pady=2)
             en.bind("<KeyRelease>", lambda e: self.career_xp_changed(kind))
-            lbl = ttk.Label(parent, foreground="#666")
+            lbl = ttk.Label(parent, foreground="#666", wraplength=int(330 * S), justify="left")
             lbl.grid(row=r + 2, column=0, columnspan=3, sticky="w")
             return lbl
 
@@ -3588,7 +3728,7 @@ class MainFrame(ttk.Frame):
             self.c_adr.append(v)
             ttk.Checkbutton(adr, text=f"{num} - {name}", variable=v, command=self.career_points
                             ).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
-        self.c_points_lbl = ttk.Label(left, foreground="#666")
+        self.c_points_lbl = ttk.Label(left, foreground="#666", wraplength=int(440 * S), justify="left")
         self.c_points_lbl.grid(row=11, column=0, columnspan=3, sticky="w", pady=(4, 0))
         row = ttk.Frame(left)
         row.grid(row=12, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -3610,12 +3750,37 @@ class MainFrame(ttk.Frame):
         ttk.Button(f, text="Apply", style="Big.TButton", command=self.career_apply
                    ).grid(row=2, column=0, sticky="w", pady=10)
 
-        fx = ttk.LabelFrame(right, text="Quick fixes", padding=8)
-        fx.pack(fill="x", pady=(10, 0))
+        day = ttk.LabelFrame(right, text="Your day", padding=8)
+        day.pack(fill="x", pady=(10, 0))
+        self.c_day = {}
+        self.c_clock = tk.StringVar(value=f"{career.CLOCK_CHOICES[0][0]} ({career.CLOCK_CHOICES[0][1]:02d}:00)")
+        self.c_hq = tk.StringVar()
+        for i, (key, text, cmd) in enumerate((("rest", "Rest", self.career_rest),
+                                              ("police", "Clear police record", self.career_clear_record),
+                                              ("clock", "Move clock to", self.career_clock),
+                                              ("hq", "Move headquarters to", self.career_hq))):
+            r = ttk.Frame(day)
+            r.pack(fill="x", pady=(6 if i else 0, 0))
+            b = ttk.Button(r, text=text, width=20, command=cmd)
+            b.pack(side="left")
+            if key == "clock":
+                ttk.Combobox(r, textvariable=self.c_clock, state="readonly", width=16,
+                             values=[f"{n} ({h:02d}:00)" for n, h in career.CLOCK_CHOICES]
+                             ).pack(side="left", padx=6)
+            elif key == "hq":
+                self.c_hq_box = ttk.Combobox(r, textvariable=self.c_hq, state="readonly", width=22)
+                self.c_hq_box.pack(side="left", padx=6)
+            lbl = ttk.Label(day, foreground="#666", wraplength=int(320 * S), justify="left")
+            lbl.pack(anchor="w")
+            self.c_day[key] = (b, lbl)
+
+        fx = ttk.LabelFrame(f, text="Quick fixes", padding=8)   # under Apply: the right column is full
+        fx.grid(row=3, column=0, sticky="nw")
         self.c_fix = {}
         for key, text, cmd in (("loans", "Pay off all loans", self.career_pay_loans),
                                ("fuel", "Refuel all your vehicles", self.career_refuel),
-                               ("cargo", "Clear cargo damage", self.career_clear_cargo)):
+                               ("cargo", "Clear cargo damage", self.career_clear_cargo),
+                               ("screens", "Unlock earned game screens", self.career_unlock_screens)):
             r = ttk.Frame(fx)
             r.pack(fill="x", pady=2)
             b = ttk.Button(r, text=text, width=26, command=cmd)
@@ -3623,10 +3788,13 @@ class MainFrame(ttk.Frame):
             lbl = ttk.Label(r, foreground="#666")
             lbl.pack(side="left", padx=8)
             self.c_fix[key] = (b, lbl)
-        ttk.Label(fx, foreground="#666", wraplength=int(300 * S), justify="left", text=(
+        ttk.Label(fx, foreground="#666", wraplength=int(440 * S), justify="left", text=(
             "Loans: in Charge mode what is still owed comes off your bank balance. Fuel and cargo "
-            "are free in both modes.")).pack(anchor="w", pady=(4, 0))
-        return f
+            "are free in both modes. Game screens: the game keeps a screen greyed out (Skills, Truck "
+            "Manager...) until you earn it while playing; a level, truck, trailer, driver or agency "
+            "added by an editor doesn't count. Write save always unlocks the ones you've earned; "
+            "this button is for a save with nothing else to change.")).pack(anchor="w", pady=(4, 0))
+        return outer
 
     def _career_num(self, var, what, top=10 ** 15):
         """The whole number typed in a field ('1,000,000' is fine); ValueError names the field."""
@@ -3679,7 +3847,9 @@ class MainFrame(ttk.Frame):
         except ValueError:
             lv = 0
         self.c_points_lbl.configure(text=f"Skill points in use: {n} of the 36 the skills can take "
-                                         f"(the game gives one per level; level {lv}).")
+                                         f"(the game gives one per level; level {lv}). "
+                                         "Write save also unlocks the game's Skills screen, which the game "
+                                         "otherwise opens only at your first level-up in the game.")
 
     def career_max_skills(self):
         for v in self.c_skill.values():
@@ -3724,6 +3894,80 @@ class MainFrame(ttk.Frame):
         self._career_fix("fuel", f"{n} vehicle(s) not full" if n else "All tanks full")
         n = len(career.damaged_cargo(s))
         self._career_fix("cargo", f"{n} trailer(s) with damaged cargo" if n else "No cargo damage")
+        lk = career.locked_earned(s)
+        self._career_fix("screens", "Still greyed out in the game: " + ", ".join(lk) if lk
+                         else "No earned screen locked")
+        # Your day
+        m = career.tired_minutes(s)
+        self._career_day("rest", f"Driving since your last sleep: {m // 60} h {m % 60:02d} min", bool(m),
+                         "Rested (no driving since the last sleep)")
+        n, fines = career.offences(s)
+        self._career_day("police", f"{n} offence(s) on your record (fines paid: {money(g, fines)}). "
+                                   "Your bank is not changed.", bool(n), "Clean record")
+        day, wd, hm = career.clock(s)
+        job = "   On a job: moving the clock can make it late!" if career.on_job(s) else ""
+        self._career_day("clock", f"Now: day {day}, {wd} {hm}. The clock only moves forward.{job}", True, "")
+        self.c_day["clock"][1].configure(foreground="#b00020" if job else "#666")
+        ch = career.hq_choices(s)
+        free = sorted((c for c, why in ch.items() if not why), key=lambda c: fleet.name_key(city_name(g, c)))
+        self.c_hq_cities = {city_name(g, c): c for c in free}
+        self.c_hq_box.configure(values=list(self.c_hq_cities))
+        if self.c_hq.get() not in self.c_hq_cities:
+            self.c_hq.set(next(iter(self.c_hq_cities), ""))
+        blocked = len(ch) - len(free)
+        hq = s.player.get("hq_city")
+        self._career_day("hq", f"Now: {city_name(g, hq) if hq else '-'}. Your seat and your truck move "
+                               "with it, into an empty slot there."
+                         + (f" {blocked} garage(s) have no empty slot." if blocked else ""),
+                         bool(free), f"Now: {city_name(g, hq) if hq else '-'}. No other garage of yours "
+                                     "has an empty slot (no truck, no driver).")
+
+    def _career_day(self, key, text, active, done_text):
+        b, lbl = self.c_day[key]
+        lbl.configure(text=text if active else done_text, foreground="#666" if active else "#1a7f37")
+        b.state(["!disabled"] if active else ["disabled"])
+
+    def career_rest(self):
+        if career.rest(self.save):
+            self.state["changes"].append("rested")
+            self.refresh_all()
+            messagebox.showinfo(APP, "Rested, as after a sleep.\n\nPress Write save to keep it.")
+
+    def career_clear_record(self):
+        n = career.clear_record(self.save)
+        if n:
+            self.state["changes"].append(f"police record cleared ({n} offence(s))")
+            self.refresh_all()
+            messagebox.showinfo(APP, f"Cleared {n} offence(s) from your record.\n\nPress Write save to keep it.")
+
+    def career_clock(self):
+        name = self.c_clock.get().split(" (")[0]
+        hour = dict(career.CLOCK_CHOICES)[name]
+        if career.on_job(self.save) and not messagebox.askyesno(
+                APP, "You are on a job. Moving the clock forward uses up its time and can make it "
+                     "late.\n\nMove the clock anyway?"):
+            return
+        skipped = career.skip_to(self.save, hour)
+        day, wd, hm = career.clock(self.save)
+        self.state["changes"].append(f"clock -> day {day}, {wd} {hm}")
+        self.refresh_all()
+        messagebox.showinfo(APP, f"The clock moved {skipped // 60} h {skipped % 60:02d} min forward, to "
+                                 f"day {day}, {wd} {hm}.\n\nPress Write save to keep it.")
+
+    def career_hq(self):
+        label = self.c_hq.get()
+        city = getattr(self, "c_hq_cities", {}).get(label)
+        if not city:
+            return
+        try:
+            career.set_hq(self.save, city)
+        except ValueError as e:
+            messagebox.showwarning(APP, f"Can't move the headquarters: {e}.")
+            return
+        self.state["changes"].append(f"headquarters -> {label}")
+        self.refresh_all()
+        messagebox.showinfo(APP, f"Your headquarters is now {label}; your seat and your truck "
+                                 "moved there.\n\nPress Write save to keep it.")
 
     def _career_fix(self, key, text):
         b, lbl = self.c_fix[key]
@@ -3775,6 +4019,14 @@ class MainFrame(ttk.Frame):
         self.state["changes"].append(f"{n} vehicle(s) refuelled")
         self.refresh_all()
         messagebox.showinfo(APP, f"Filled the tanks of {n} vehicle(s).\n\nPress Write save to keep it.")
+
+    def career_unlock_screens(self):
+        labels = career.unlock_earned_screens(self.save)
+        if labels:
+            self.state["changes"].append("game screens unlocked: " + ", ".join(labels))
+            self.refresh_all()
+            messagebox.showinfo(APP, "Unlocked in the game: " + ", ".join(labels)
+                                + ".\n\nPress Write save to keep it.")
 
     def career_clear_cargo(self):
         n = career.clear_cargo_damage(self.save)
@@ -4185,6 +4437,9 @@ class MainFrame(ttk.Frame):
                 extra = (f"\n\nMods switched on for this profile (top of its mod list): "
                          + ", ".join(e.split("|", 1)[-1] for e in added)
                          + f"\nBackup of profile.sii: {pbak}")
+        sc = getattr(self.save, "screens_unlocked", None)
+        if sc:
+            extra += "\n\nGame screens unlocked (earned, but the game still had them greyed out): " + ", ".join(sc)
         messagebox.showinfo(APP, f"Saved: {done}\n\nWritten: {out}\nBackup of the original: {dest}{extra}\n\n"
                                  "Start the game and load this save.")
 
@@ -4280,9 +4535,64 @@ class MainFrame(ttk.Frame):
         self.fill_fleet()
         self.fill_garages()
         ch = self.state["changes"]
-        self.changes_lbl.configure(
-            text=("Not written yet: " + "; ".join(ch)) if ch else "No unsaved changes.",
-            foreground="#b00020" if ch else "")
+        self.changes_lbl.configure(text=changes_text(ch), foreground="#b00020" if ch else "")
+
+
+def scroll_area(parent):
+    """(outer, inner): put widgets in `inner`; `outer` scrolls it up and down when it's taller than
+    the window (scrollbar, or the mouse wheel while the pointer is over it)."""
+    outer = ttk.Frame(parent)
+    canvas = tk.Canvas(outer, highlightthickness=0, borderwidth=0,
+                       background=ttk.Style().lookup("TFrame", "background") or None)
+    sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    inner = ttk.Frame(canvas)
+    win = canvas.create_window(0, 0, window=inner, anchor="nw")
+
+    def fit(_=None):
+        canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        canvas.itemconfigure(win, width=max(canvas.winfo_width(), inner.winfo_reqwidth()))
+        if inner.winfo_reqheight() <= canvas.winfo_height():
+            sb.pack_forget()
+        elif not sb.winfo_ismapped():
+            sb.pack(side="right", fill="y", before=canvas)
+
+    inner.bind("<Configure>", fit)
+    canvas.bind("<Configure>", fit)
+
+    def wheel(e):
+        if inner.winfo_reqheight() > canvas.winfo_height():
+            canvas.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units")
+
+    def hover(on):
+        # the wheel goes to this area only while the pointer is over it (lists elsewhere keep theirs)
+        if on:
+            outer.bind_all("<MouseWheel>", wheel)
+        else:
+            outer.unbind_all("<MouseWheel>")
+    outer.bind("<Enter>", lambda e: hover(True))
+    outer.bind("<Leave>", lambda e: hover(False))
+    return outer, inner
+
+
+def changes_text(ch, limit=400):
+    """The bottom bar's line: every change if it fits in about two lines, else the newest ones
+    and how many more (the Write save dialog still lists them all)."""
+    if not ch:
+        return "No unsaved changes."
+    full = "; ".join(ch)
+    if len(full) <= limit:
+        return "Not written yet: " + full
+    shown = []
+    for c in reversed(ch):                          # newest first
+        if len("; ".join(shown + [c])) > limit and shown:
+            break
+        shown.append(c if len(c) <= limit else c[:limit - 3] + "...")
+    more = len(ch) - len(shown)
+    return (f"Not written yet ({len(ch)} changes), newest: " + "; ".join(shown)
+            + (f"; and {more} more" if more else ""))
 
 
 def mod_date(info):

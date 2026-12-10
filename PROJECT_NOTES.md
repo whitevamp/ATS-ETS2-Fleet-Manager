@@ -1479,10 +1479,60 @@ RULE (fits all 32 trucks of tests 1+2):
   ecodriving 0-3 and bus_experience_points, in saves from 1.62) and bank (money_account, loans).
   Level tables: parts_info["_levels"] = {"truck": {"xp": [...30], "names": [[lvl, name]]},
   "bus": ...(ETS2 only)} from def/economy_data_xp.sii / bus_economy_data_xp.sii + locale
-  (build_price_table.py, or --levels-only). ATS and ETS2 tables differ (ATS last step 7,300,
-  ETS2 6,800). Level 0 at 0 XP; past the table each level costs the last step. Checked:
-  ATS whitevamp471 XP 51,050 = level 21 with exactly 21 skill points spent. Not yet checked
-  against a level shown in game.
+  (build_price_table.py, or --names-only, which also adds _cargo / _companies). ATS and ETS2
+  tables differ (ATS last step 7,300, ETS2 6,800). Level 0 at 0 XP; past the table each level
+  costs the last step. Checked against the game's profile screens for 13 profiles (user's
+  screenshots, 2026-12-09). ATS rank names come from locale/en_us/local.override.sii
+  (Professional at 20, not Master): read_locale reads override files last so they win.
+  info.sii info_players_experience = truck XP + coach XP (Leon Larsson's notes).
   Quick fixes: pay off loans (removes the bank_loan units; Charge takes the owed amount),
   refuel (fuel_relative = 1 on the player's trucks/buses/cars; may be a hex float), clear
   cargo damage (trailer.cargo_damage = 0). Fuel and cargo are free in both modes.
+- Profit per truck / driver and Statistics tab + text menu [S] (2026-12-09, user asked;
+  fleet_manager/stats.py, only reads): player.truck_profit_logs[i] belongs to player.trucks[i],
+  driver_ai.profit_log per hired driver; profit_log.stats_data[] -> profit_log_entry (revenue,
+  wage, maintenance, fuel, distance, cargo_count, timestamp_day). Profit = revenue - wage -
+  maintenance - fuel. How far back the game keeps the log is unknown: the UI says "from the
+  game's profit log". Fleet CSV has a Profit column.
+  Delivery log (economy.delivery_log -> entries[].params, from Leon Larsson's notes, checked
+  on the large ATS save): 0 end minute, 1/2 company.volatile.<co>.<city> from / to, 3
+  cargo.<tok>, 4 XP, 5 income, 6 km, 7 cargo damage 0-1, 15 start minute, 16
+  vehicle.<brand>.<model>, 18 kind (quick, compn, on_compn, freerm, spec_oversize). Free-roam
+  entries have no cargo and are left out (large ATS save: 11,925 of them, 11 deliveries).
+  Special transport has empty companies. Cargo / company names: parts_info _cargo (def/cargo
+  *.sui) and _companies (def/company *.sui).
+- "Your day" on the Career tab + text menu [P] R/C/T/H (2026-12-09, user asked): rest =
+  player.driving_time and time_since_mandatory_break to 0. Police record =
+  economy.police_offence_log: detailed_history_entries[] units removed, offence_total_counts[]
+  / offence_total_fines[] zeroed (fines paid stay paid). Clock = economy.game_time in minutes
+  (0 = Monday 00:00), forward only to the next 08/12/18/22:00; info.sii "time" follows it.
+  HQ = player.hq_city; in every save looked at (13 profiles, both games) the HQ garage holds the
+  player's seat (driver_player in drivers[]) with the player's truck in the same vehicles[]
+  slot, so set_hq moves that seat + truck into an empty slot (no truck, no driver) of the new
+  garage. Clock and HQ not yet checked in game.
+- Skills button greyed (user, ETS2 MaeLing, 2026-12-09): after XP was changed outside the game
+  the game greyed out its Skills button until one level was earned in game. Skills maxed by the
+  app on a profile that had levelled in game (testing006) show "All skills unlocked" (ETS2 and
+  ATS). Nothing found in game.sii, info.sii or profile.sii that records it (MaeLing and testing006
+  match). WRONG first guess: screen_access_list is not "seen" markers (see below).
+  User's follow-up test: a brand-new ETS2 profile has Skills greyed out before any edit; it
+  unlocked after one level-up in game (XP mod in free roam), then app-maxed skills loaded fine.
+  ATS profile levelled to 3 in game with an XP booster: never locked. So the lock is the
+  game's "first in-game level-up" gate, not caused by the edit; XP set outside the game
+  doesn't trigger it.
+- Locked game screens (2026-12-09, idea from Leon Larsson's truck-save-editor, MIT, crates/save/
+  src/screens.rs; our own code): economy.screen_access_list = the screens a career has NOT
+  unlocked yet (an entry there = greyed out in game); the game takes one off when it is first
+  earned while playing. Confirmed on the user's saves: MaeLing (greyed Skills) has
+  screen.skills there, testing006 (after an in-game level-up) and the maxed ATS profiles don't;
+  every profile's list matches what it owns (no trailers -> screen.trailerman locked, no agency
+  -> screen.recruit locked). career.unlock_earned_screens takes off: screen.skills (any XP,
+  ADR or truck skill), screen.bus.skills (coach XP / skill), screen.truckman + truck.upgrades +
+  truck.diag + jobs.company (a truck in player.trucks), screen.trailerman + trailer.upgrades
+  (player.trailers), screen.driverman (a driver_ai in player.drivers), screen.recruit
+  (unlocked_recruitments). Leon's notes: an agency unlocked by an editor gave a black screen /
+  refused online hiring until screen.recruit came off. storage.write_save runs it on every write
+  (save.screens_unlocked lists them for the message); Career quick fix / text menu [U] does it
+  alone. Not touched: screen.bank, trailer.config, bus/car screens, the job markets (unknown
+  what earns them). Leon: buying trucks online (truck.eshop) opens at 5 trucks ETS2 / 3 ATS
+  regardless of the list.

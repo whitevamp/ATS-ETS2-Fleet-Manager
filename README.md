@@ -360,6 +360,10 @@ Change parts on many vehicles at once.
 - **Everything you own in one table**: every truck, trailer set, car and bus with its plate,
   where it is, km, condition stars, damage %, the repair bill, what it sells for, the Total
   Restore price and the new price.
+- **Profit** per truck: revenue minus driver wages, maintenance and fuel, from the game's own
+  profit log for that truck (the same figures as the game's truck statistics; trucks with no
+  log show "-"). Hover a truck for its revenue and each cost. The total for all trucks is under
+  the list. A narrow window scrolls the table sideways.
 - Click a heading to sort by it (click again to reverse). Sort by *Repair* to see the most
   damaged first, or by *Sells for* to find the most valuable.
 - **Show**: everything, trucks, trailers, cars & buses, *Damaged (Repair)*, *Worn or has km
@@ -438,6 +442,21 @@ Change parts on many vehicles at once.
 - A big fleet (thousands of trailers) takes a few seconds to read: the list fills when you open
   the tab, and again after a change.
 
+### Statistics
+
+Your career in numbers, and every delivery in the game's delivery log. Only reads the save.
+The text menu has it under **[S] Statistics**.
+
+- **Totals**: deliveries, what they earned (money and XP), distance with cargo, the average
+  delivery, how many had damaged cargo, jobs cancelled, distance driven in all, fuel bought
+  (litres in ETS2, gallons in ATS), days on the road and the cargo you haul most.
+- **Delivery log**, newest first: day, from (company and city), to, cargo, income, XP,
+  distance, cargo damage, truck and kind of job (freight market, cargo market, special
+  transport...). Click a heading to sort; **Find** searches every column; **Only damaged cargo**
+  filters. Special transport jobs have no companies in the log, so they show as *Special
+  transport*. Free-roam driving is in the game's log too but isn't a delivery, so it's left out.
+- Profit per truck and per driver are on the *Fleet* and *Drivers* tabs.
+
 ### Cars & buses
 
 - Your **cars** (ATS) and **buses** (ETS2), bought at the car / coach garage in the game.
@@ -467,7 +486,8 @@ Change parts on many vehicles at once.
     eco-driving
   - Most experienced first, or highest rated first
 - **Your drivers** list:
-  - Columns: name, garage, truck, rating, every skill, XP and training.
+  - Columns: name, garage, truck, rating, every skill, XP, training and **profit** (from the
+    game's profit log for that driver).
   - All columns are sortable.
   - Driver names and gender come from the game's own driver list.
 - Actions on idle drivers:
@@ -492,6 +512,22 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
   3 Flammable liquids, 4 Flammable solids, 6 Toxic, 8 Corrosive). **All skills to max** ticks
   everything. The game gives one skill point per level but doesn't check them against your
   level, so any mix loads.
+- **Skills button greyed out in the game?** The game keeps a list of screens a profile hasn't
+  unlocked yet, and opens Skills only at the profile's first level-up in the game: a level set
+  with an editor doesn't count. **Write save takes Skills off that list** once your career has
+  any XP or skill (coach skills the same), so the button works. Maxed skills are fine: the game
+  shows *All skills unlocked*. See *Unlock earned game screens* below.
+- **Your day**:
+  - **Rest**: as after a sleep (the hours driven since your last sleep go to 0).
+  - **Clear police record**: the offences and the totals on your profile go. Fines already paid
+    stay paid; your bank is not changed.
+  - **Move clock to** Morning (08:00), Noon, Evening or Night (22:00). It shows the day, weekday
+    and time now, and only moves **forward** (the same hour again is a whole day on). If you're
+    on a job it warns you first: moving the clock uses up the job's time.
+  - **Move headquarters to** another city where you own a garage. Your seat and your own truck
+    move with it, into an empty slot there (no truck, no driver), as the game keeps them at the
+    HQ. Garages with no empty slot aren't offered.
+  - Check the clock and HQ change in game after writing; they were checked on saves only.
 - **Coaches DLC** (ETS2, saves from game 1.62 on): the coach level and XP, and the six coach
   skills (0-3 each).
 - **Quick fixes**:
@@ -501,6 +537,14 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
     both modes.
   - **Clear cargo damage** on every trailer, for example the one on your current job. Free in
     both modes.
+  - **Unlock earned game screens**: the game greys out a screen until you earn it while playing:
+    Skills (first level-up), Coach skills, Truck Manager with truck upgrades, diagnostics and
+    the freight market (first truck), Trailer Manager and trailer upgrades (first trailer),
+    Driver Manager (first hired driver) and the recruitment agency screen (first agency found).
+    Something added by an editor doesn't count, so the screen stays greyed out. **Write save
+    always unlocks the screens your career has earned**, and says which; this button (text menu
+    **[U]**) is for a save with nothing else to change, like one edited by another tool. It
+    shows what is still greyed out. Idea from Leon Larsson's truck-save-editor.
 
 ### Unlocks
 

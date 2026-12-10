@@ -930,6 +930,7 @@ class FleetRow:
     price: int          # what it costs new
     like_new: bool = False  # no damage, no worn-in wear, no km on the condition: restore changes nothing
     free: bool = False      # added free with this tool: sells for 0 here (the purchase record)
+    profit: int | None = None   # trucks: revenue - wage - maintenance - fuel in the game's profit log
 
 
 def fleet_csv_name(save):
@@ -950,7 +951,7 @@ def write_fleet_csv(save, rows, path):
     dist = (lambda km: round(km * 0.621371)) if miles else (lambda km: km)
     head = ["Type", "Vehicle", "Plate", "Where", "miles" if miles else "km", "Stars", "Damage %",
             f"Repair ({cur})", f"Sells for ({cur})", "Added free", f"Total Restore ({cur})", "Like new",
-            f"New price ({cur})"]
+            f"New price ({cur})", f"Profit ({cur})"]
     # utf-8-sig: Excel then reads accents and the like correctly
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
@@ -958,7 +959,8 @@ def write_fleet_csv(save, rows, path):
         for r in rows:
             w.writerow([r.kind.capitalize(), r.name, r.plate or "", r.where or "", dist(r.km), r.stars,
                         "" if r.damage is None else r.damage, r.repair, r.sells, "yes" if r.free else "",
-                        r.restore, "yes" if r.like_new else "", r.price])
+                        r.restore, "yes" if r.like_new else "", r.price,
+                        "" if r.profit is None else r.profit])
     return len(rows)
 
 
@@ -969,6 +971,8 @@ def fleet_rows(save):
     units = _repair_units(save)
     sells = sale_values(save, [u for u, _ in units])
     free = free_units(save, [u for u, _ in units])
+    from . import stats
+    earned = stats.truck_earnings(save)
     out = []
     for u, kind in units:
         v = save.doc[u]
@@ -980,7 +984,7 @@ def fleet_rows(save):
             int(v.get("odometer", "0") or 0), condition_stars(save, u), sp.damage, sp.repair_all,
             sells[u], restore_price(save, u), save.price(u),
             not _needs_work(save, u, worn=True) and not any(integrity_km(save.doc[p]) for p in _chain(save, u)),
-            u in free))
+            u in free, earned[u].profit if kind == "truck" and u in earned and earned[u].days else None))
     return out
 
 

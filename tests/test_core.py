@@ -1881,6 +1881,100 @@ def test_career(work):
           and trailers[0].get("cargo_damage") == "0", "ATS: cargo damage cleared")
 
 
+def test_stats_and_day(work):
+    print("\n== statistics, profits, your day")
+    from fleet_manager import career, stats
+    check(career.rank_name(21, career.level_table("ATS")) == "Professional"
+          and career.rank_name(21, career.level_table("ETS2")) == "Master",
+          "ATS rank names come from its override file (level 21: Professional; ETS2: Master)")
+    check(stats.cargo_name("ATS", "almond_box") == "Almond Boxes" and stats.company_name("ATS", "18w_trl_svc") == "18 Wheels",
+          "cargo and company names from the game")
+    s = SaveGame(ATS_FLEET, "ATS")
+    ds = stats.deliveries(s)
+    sm = stats.summary(s, ds)
+    check(len(ds) == 11 and sm["deliveries"] == 11 and sm["income"] == sum(d.income for d in ds),
+          f"ATS fleet save: 11 deliveries (free-roam entries left out), {sm['income']:,} earned")
+    check(all(ds[i].ended >= ds[i + 1].ended for i in range(len(ds) - 1)), "deliveries newest first")
+    te = stats.truck_earnings(s)
+    with_log = [e for e in te.values() if e.days]
+    check(len(te) == len(s.player.get_array("trucks")) and with_log
+          and all(e.profit == e.revenue - e.wage - e.maintenance - e.fuel for e in with_log),
+          f"profit per truck ({len(with_log)} with a log)")
+    rows = {r.unit: r for r in fleet.fleet_rows(s)}
+    u, e = next((u, e) for u, e in te.items() if e.days)
+    check(rows[u].profit == e.profit and all(r.profit is None for r in rows.values() if r.kind != "truck"),
+          "Fleet rows carry the truck's profit (trailers none)")
+    de = stats.driver_earnings(s)
+    check(de and any(e.days for e in de.values()), f"profit per hired driver ({len(de)})")
+
+    slot = copy_slot(ROOT / "test_saves" / "ets2_buses", work)
+    s = SaveGame(slot, "ETS2")
+    base = fleet.validate(s)
+    s.player.set("driving_time", "500")
+    check(career.tired_minutes(s) == 500 and career.rest(s) and career.tired_minutes(s) == 0, "rest")
+    log = s.doc[s.economy.get("police_offence_log")]
+    e = sii.Unit("police_offence_log_entry", s.ids.new(), [("time", "600"), ("type", "3"), ("fine", "150")])
+    s.doc.add(e)
+    log.set_array("detailed_history_entries", [e.name])
+    counts = log.get_array("offence_total_counts")
+    counts[3] = "1"
+    log.set_array("offence_total_counts", counts)
+    fines = log.get_array("offence_total_fines")
+    fines[3] = "150"
+    log.set_array("offence_total_fines", fines)
+    check(career.offences(s) == (1, 150), "an offence on the record")
+    check(career.clear_record(s) == 1 and career.offences(s) == (0, 0) and e.name not in s.doc,
+          "record cleared, its entry unit removed")
+    t0 = int(s.economy.get("game_time"))
+    skipped = career.skip_to(s, 8)
+    day, wd, hm = career.clock(s)
+    check(hm == "08:00" and skipped > 0 and int(s.economy.get("game_time")) == t0 + skipped,
+          f"clock moved forward to {wd} {hm}")
+    check(career.skip_to(s, 8) == 1440, "same hour again: a whole day on (never back)")
+    old_hq = s.player.get("hq_city")
+    seat = career._seat(s)
+    truck = s.doc[seat[0]].get_array("vehicles")[seat[1]]
+    city = next(c for c, why in career.hq_choices(s).items() if not why)
+    career.set_hq(s, city)
+    nseat = career._seat(s)
+    check(s.player.get("hq_city") == city and nseat[0] == "garage." + city
+          and s.doc[nseat[0]].get_array("vehicles")[nseat[1]] == truck
+          and s.doc[seat[0]].get_array("drivers")[seat[1]] == "null", f"HQ {old_hq} -> {city}: seat and truck moved")
+    check(not [p for p in fleet.validate(s) if p not in base], "no new oddities")
+    storage.write_save(s)
+    r = SaveGame(slot, "ETS2")
+    info = next(iter(r.info_doc.units.values()))
+    check(r.player.get("hq_city") == city and info.get("time") == r.economy.get("game_time"),
+          "written and read back; info.sii's clock follows")
+
+
+def test_locked_screens(work):
+    print("\n== locked game screens (screen_access_list)")
+    from fleet_manager import career
+    slot = copy_slot(ROOT / "test_saves" / "ets2_buses", work)
+    s = SaveGame(slot, "ETS2")
+    e = s.economy
+    e.set_array("screen_access_list", ['"screen.bank"', '"screen.skills"', '"screen.bus.skills"',
+                                       '"screen.trailerman"', '"screen.recruit"', '"jobs.bus.company"'])
+    e.set("experience_points", "5000")
+    e.set("bus_experience_points", "0")
+    for f, _ in career.COACH_SKILLS:
+        e.set(f, "0")
+    s.player.set_array("trailers", [])
+    e.set_array("unlocked_recruitments", ["reims"])
+    check(career.locked_earned(s) == ["Skills", "Recruitment agencies"],
+          f"earned but locked: {career.locked_earned(s)} (no coach XP, no trailer: those stay)")
+    storage.write_save(s)
+    check(s.screens_unlocked == ["Skills", "Recruitment agencies"], "Write save unlocks them and says which")
+    r = SaveGame(slot, "ETS2")
+    left = [x.strip('"') for x in r.economy.get_array("screen_access_list")]
+    check(left == ["screen.bank", "screen.bus.skills", "screen.trailerman", "jobs.bus.company"],
+          "the rest of the list is kept, in order")
+    r.economy.set("long_duty", "3")
+    check(career.unlock_earned_screens(r) == ["Coach skills"] and career.locked_earned(r) == [],
+          "a coach skill earns Coach skills")
+
+
 def test_backup(work):
     print("\n== backup / restore")
     slot = copy_slot(ETS2, work)
@@ -1903,7 +1997,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

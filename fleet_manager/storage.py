@@ -165,6 +165,9 @@ def restore(backup_dir, slot_dir):
 def write_save(save):
     """Write the edited save over the slot's game.sii (plain text; the game reads it as is)."""
     out = save.slot_dir / "game.sii"
+    from . import career
+    # the game's screens this career has earned (Skills, Truck Manager...) come off its locked list
+    save.screens_unlocked = career.unlock_earned_screens(save)
     save.sync_info()
     sii.write_text_atomic(out, save.doc.text())
     if save.info_dirty():  # keep the save-list summary in step
