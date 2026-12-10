@@ -2057,6 +2057,30 @@ def test_quick_travel(work):
     check(ok, "refused during a job")
 
 
+def test_current_job(work):
+    print("\n== current job: cancel, remove the deadline")
+    from fleet_manager import career
+    dst = Path(work) / "job"
+    dst.mkdir()
+    s = SaveGame(copy_slot(ROOT / "test_saves" / "ets2_slot2", dst), "ETS2")
+    job = career.current_job(s)
+    check(job is not None and career.job_kind(job) == "quick", "a quick job is found")
+    check(career._reachable(s.doc) == set(s.doc.units), "the game's save is one tree from the economy")
+    career.remove_deadline(s)
+    check(career.job_summary(s, job)["left"] is None, "deadline removed")
+    check(career.cancel_job(s) == "quick travel" and s.player.get("schedule_quick_travel") == "true",
+          "a quick job is cancelled by the game's quick travel")
+    (Path(work) / "job2").mkdir()
+    s = SaveGame(copy_slot(ROOT / "test_saves" / "ets2_slot2", Path(work) / "job2"), "ETS2")
+    job = career.current_job(s)
+    job.set("company_truck", "null")          # make it a freight market job (own truck)
+    jid, trailer = job.name, job.get("company_trailer")
+    check(career.cancel_job(s) == "direct", "a freight job is cancelled directly")
+    check(s.player.get("current_job") == "null" and jid not in s.doc.units and trailer not in s.doc.units,
+          "job and company trailer removed")
+    check(career._reachable(s.doc) == set(s.doc.units), "still one tree (nothing cut off left behind)")
+
+
 def test_diagnose(work):
     print("\n== diagnose report")
     from fleet_manager import diagnose, __version__
@@ -2090,7 +2114,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_quick_travel, test_diagnose, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_quick_travel, test_current_job, test_diagnose, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

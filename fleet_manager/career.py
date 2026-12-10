@@ -306,6 +306,114 @@ def refuel(save, level=1.0):
     return len(units)
 
 
+# ------------------------------------------------------------ the current job
+# player.current_job -> a player_job unit: cargo, source/target_company
+# (company.volatile.<company>.<city>), planned_distance_km, time_upper_limit (game minutes;
+# 4294967295 = no deadline, as external contracts have), company_truck, company_trailer, special.
+NO_DEADLINE = "4294967295"
+JOB_KINDS = {"freight": "Freight market / external contract", "quick": "Quick job",
+             "own": "Cargo market (your own trailer)", "special": "Special transport"}
+
+
+def current_job(save):
+    """The player_job unit you're driving now, or None (also None for an ATS car job)."""
+    jid = (save.player.get("current_job") or "null") if save.player is not None else "null"
+    return save.doc.units.get(jid) if jid != "null" else None
+
+
+def job_kind(job):
+    if (job.get("special") or "null") != "null":
+        return "special"
+    if (job.get("company_truck") or "null") != "null":
+        return "quick"
+    if (job.get("company_trailer") or "null") == "null":
+        return "own"
+    return "freight"
+
+
+def job_summary(save, job):
+    """{'kind', 'cargo', 'from', 'to', 'km', 'left' (minutes to the deadline, None = none)}."""
+    from .stats import cargo_name, company_name
+    from .savegame import city_name
+
+    def place(field):
+        parts = (job.get(field) or "").split(".")
+        if len(parts) >= 4:
+            return f"{company_name(save.game, parts[2])}, {city_name(save.game, parts[3])}"
+        return "-"     # special transports keep their route in the special unit
+    limit = job.get("time_upper_limit") or NO_DEADLINE
+    left = None if limit == NO_DEADLINE else _int_text(limit) - _int(save.economy, "game_time")
+    return {"kind": job_kind(job), "cargo": cargo_name(save.game, (job.get("cargo") or "").split(".")[-1]),
+            "from": place("source_company"), "to": place("target_company"),
+            "km": _int_text(job.get("planned_distance_km") or "0"), "left": left}
+
+
+def _int_text(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _reachable(doc):
+    """Names of every unit reachable from the economy unit (the game reads a save as one tree
+    from there and refuses a file with a second one: "There are multiple unit trees")."""
+    root = next((u.name for u in doc.of_type("economy")), None)
+    seen, todo = set(), [root] if root else []
+    while todo:
+        n = todo.pop()
+        if n in seen or n not in doc.units:
+            continue
+        seen.add(n)
+        todo.extend(v for _, v in doc.units[n].fields if v in doc.units and v not in seen)
+    return seen
+
+
+def remove_deadline(save):
+    """No deadline for the current job, as external contracts have (time_upper_limit)."""
+    job = current_job(save)
+    if job is None:
+        raise ValueError("You're not on a job")
+    job.set("time_upper_limit", NO_DEADLINE)
+
+
+def cancel_job(save):
+    """Cancel the current job without a fee. Returns how ('direct' / 'quick travel').
+    Freight market and external contract jobs (your truck, a company trailer): as Leon Larsson's
+    truck-save-editor does, tested in game - current_job null, the company trailer unhitched,
+    and the job and trailer units (now cut off from the save's tree) removed. Your truck stays
+    where it is. Other kinds (quick job, cargo market, special transport): the game's own free
+    quick travel, whose "Game change detected" cancels unfinished deliveries without penalty."""
+    job = current_job(save)
+    if job is None:
+        raise ValueError("You're not on a job")
+    if job_kind(job) != "freight":
+        if save.player.get("schedule_quick_travel") is None:
+            raise ValueError("This save has no quick travel setting (older game version), so "
+                             "this kind of job can't be cancelled here")
+        save.player.set("schedule_quick_travel", "true")
+        save.player.set("schedule_transfer_to_hq", "false")
+        return "quick travel"
+    before = _reachable(save.doc)
+    trailer = job.get("company_trailer")
+    p = save.player
+    p.set("current_job", "null")
+    if p.get("assigned_trailer") == trailer:            # older saves
+        p.set("assigned_trailer", "null")
+        if p.get("assigned_trailer_connected") is not None:
+            p.set("assigned_trailer_connected", "false")
+    for pv in save.doc.of_type("player_vehicles"):      # newer saves
+        if pv.get("trailer") == trailer:
+            pv.set("trailer", "null")
+            if pv.get("stored_trailer_attached") is not None:
+                pv.set("stored_trailer_attached", "false")
+            if pv.get("stored_trailer_placements") is not None:
+                pv.set_array("stored_trailer_placements", [])
+    gone = before - _reachable(save.doc)
+    save.doc.remove_many(gone)
+    return "direct"
+
+
 def quick_travel_problem(save):
     """Why a free quick travel can't be asked for now ("" = it can).
     The game cancels unfinished deliveries when it does it, so not during a job."""

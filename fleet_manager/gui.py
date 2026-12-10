@@ -3786,6 +3786,18 @@ class MainFrame(ttk.Frame):
 
         fx = ttk.LabelFrame(f, text="Quick fixes", padding=8)   # under Apply: the right column is full
         fx.grid(row=3, column=0, sticky="nw")
+        jb = ttk.LabelFrame(f, text="Current job", padding=8)
+        jb.grid(row=4, column=0, sticky="nw", pady=(8, 0))
+        self.c_job_lbl = ttk.Label(jb, wraplength=int(440 * S), justify="left")
+        self.c_job_lbl.pack(anchor="w")
+        r = ttk.Frame(jb)
+        r.pack(anchor="w", pady=(6, 0))
+        self.c_job_cancel = ttk.Button(r, text="Cancel the job (no fee)", command=self.career_cancel_job)
+        self.c_job_cancel.pack(side="left")
+        self.c_job_deadline = ttk.Button(r, text="Remove the deadline", command=self.career_job_deadline)
+        self.c_job_deadline.pack(side="left", padx=(6, 0))
+        self.c_job_note = ttk.Label(jb, foreground="#666", wraplength=int(440 * S), justify="left")
+        self.c_job_note.pack(anchor="w", pady=(4, 0))
         self.c_fix = {}
         for key, text, cmd in (("loans", "Pay off all loans", self.career_pay_loans),
                                ("fuel", "Refuel all your vehicles", self.career_refuel),
@@ -3919,6 +3931,7 @@ class MainFrame(ttk.Frame):
                              if career.quick_travel_set(s) else "Pick a city on the game's map")
         n = len(career.damaged_cargo(s))
         self._career_fix("cargo", f"{n} trailer(s) with damaged cargo" if n else "No cargo damage")
+        self._career_job()
         lk = career.locked_earned(s)
         self._career_fix("screens", "Still greyed out in the game: " + ", ".join(lk) if lk
                          else "No earned screen locked")
@@ -4063,6 +4076,60 @@ class MainFrame(ttk.Frame):
             self.refresh_all()
             messagebox.showinfo(APP, "Unlocked in the game: " + ", ".join(labels)
                                 + ".\n\nPress Write save to keep it.")
+
+    def _career_job(self):
+        s = self.save
+        job = career.current_job(s)
+        on = ["!disabled"] if job is not None else ["disabled"]
+        self.c_job_cancel.state(on)
+        self.c_job_deadline.state(on)
+        if job is None:
+            other = (s.player.get("current_car_job") or "null") != "null"
+            self.c_job_lbl.configure(text="A car job (ATS): not handled here." if other else "You're not on a job.")
+            self.c_job_note.configure(text="")
+            return
+        j = career.job_summary(s, job)
+        left = ("no deadline" if j["left"] is None else
+                f"{j['left'] // 60} h {j['left'] % 60:02d} min left" if j["left"] > 0 else "late")
+        dist = f"{j['km']:,} km" if s.game == "ETS2" else f"{round(j['km'] * 0.621371):,} mi"
+        self.c_job_lbl.configure(text=f"{career.JOB_KINDS[j['kind']]}: {j['cargo']}\n"
+                                      f"From {j['from']} to {j['to']}, {dist}, {left}")
+        if j["left"] is None:
+            self.c_job_deadline.state(["disabled"])
+        self.c_job_note.configure(text=(
+            "Cancel: the job and the company trailer are removed, your truck stays where it is "
+            "(tested in game by Leon Larsson's truck-save-editor)." if j["kind"] == "freight" else
+            "Cancel: the game itself cancels it when the save loads (\"Game change detected\", no "
+            "penalty) and shows its free quick travel map, where you pick a city."))
+
+    def career_cancel_job(self):
+        if not messagebox.askyesno(APP, "Cancel the job you're on? There's no fee.\n\n"
+                                   "Nothing changes until you press Write save."):
+            return
+        try:
+            how = career.cancel_job(self.save)
+        except ValueError as e:
+            return messagebox.showwarning(APP, str(e))
+        self.state["changes"].append("current job cancelled" + (" (by the game's quick travel)"
+                                                                 if how == "quick travel" else ""))
+        self.refresh_all()
+        if how == "quick travel":
+            messagebox.showinfo(APP, "Press Write save, then load the save in the game. It will say "
+                                "\"Game change detected\", cancel the job without penalty and show "
+                                "its quick travel map: pick any city you've visited, free.")
+        else:
+            messagebox.showinfo(APP, "Job cancelled: the company trailer is gone, your truck stays "
+                                "where it is.\n\nPress Write save to keep it.")
+
+    def career_job_deadline(self):
+        try:
+            career.remove_deadline(self.save)
+        except ValueError as e:
+            return messagebox.showwarning(APP, str(e))
+        self.state["changes"].append("deadline of the current job removed")
+        self.refresh_all()
+        messagebox.showinfo(APP, "The job has no deadline now, like an external contract.\n\n"
+                            "Press Write save to keep it.")
 
     def career_quick_travel(self):
         try:

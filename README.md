@@ -93,6 +93,24 @@ or the Desktop, not Program Files: the app keeps its backups and settings next t
 the game and double-click `FleetManager.exe`. Windows SmartScreen may warn the first time:
 choose *More info*, then *Run anyway*.
 
+#### Antivirus and verifying the download
+
+- **Why a few antivirus engines may flag it:** `FleetManager.exe` is built from this Python
+  source with [Nuitka](https://nuitka.net) (a standalone folder, not a single self-extracting
+  file) and is **not code-signed**: signing certificates cost hundreds of dollars a year. Some
+  heuristic / machine-learning engines (for example Bkav Pro and DeepInstinct) flag unsigned
+  programs like this, while the major engines (Microsoft Defender, Malwarebytes, Bitdefender,
+  Kaspersky and others) report it clean.
+- **Check your download (SHA-256)** for version 0.9.0. In PowerShell:
+  `Get-FileHash .\ATS-ETS2-Fleet-Manager-0.9.0-windows.zip`
+  - `ATS-ETS2-Fleet-Manager-0.9.0-windows.zip`:
+    `15520af836c9644f2bdef9f61988abc1eddd0822225420442d7c790f6d718d7c`
+  - `FleetManager.exe` (in the zip's folder):
+    `4bbd1e21b130a93d908e19bcfe6b8f6a8a45328272e38073b8cc6df2fe054441`
+- **Rather not run a prebuilt program?** All the source is in this repository: run it with
+  Python as below (`FleetManager.bat` or `python -m fleet_manager`). It needs only Python's
+  standard library; Pillow is optional, for mod icons.
+
 **Or run it from source with Python** (needs the requirements above). Either:
 
 - On the [GitHub page](https://github.com/whitevamp/ATS-ETS2-Fleet-Manager), click **Code → Download ZIP** and unzip it anywhere you
@@ -577,6 +595,16 @@ press **Apply**, then **Write save**. The text menu has the same under **[P] Car
     quick travel map, once for your truck and once for a coach if you have one. Pick any city
     you've visited; it's free. Not offered during a job, because the game would cancel it.
     Found by Leon Larsson's truck-save-editor; checked in ETS2 with a truck and a coach.
+- **Current job** (text menu: **[J]** in Career): what you're hauling, from where to where, the
+  distance and the time left.
+  - **Cancel the job (no fee)**. For a freight market or external contract job (your truck, a
+    company trailer) the job and the company trailer are removed and your truck stays where
+    it is; this is how Leon Larsson's truck-save-editor does it, tested in game. For a quick
+    job, a cargo market job or a special transport the game cancels it itself: when the save
+    loads it says *Game change detected*, cancels unfinished deliveries without penalty and
+    shows its free quick travel map.
+  - **Remove the deadline**, as external contracts have none.
+  - ATS car jobs aren't handled.
 
 ### Unlocks
 

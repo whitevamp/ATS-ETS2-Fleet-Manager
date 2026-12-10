@@ -923,13 +923,39 @@ def career_menu(save, state):
         coach = "   [7] Coach level   [8] Coach skills" if c["bus_xp"] is not None else ""
         print(f"[1] Bank balance   [2] Level   [3] XP   [4] Skills   [5] ADR classes   [6] All skills to max{coach}\n"
               "[L] Pay off loans   [F] Refuel your vehicles   [D] Clear cargo damage   [U] Unlock earned game screens\n"
-              "[Q] Free quick travel when the save loads\n"
+              "[Q] Free quick travel when the save loads   [J] Current job (cancel, deadline)\n"
               "[R] Rest   [C] Clear police record   [T] Move the clock   [H] Move headquarters   [Enter] Back")
         k = ask("Choose").lower()
         if not k:
             return
         if k == "r":
             done(["rested"] if career.rest(save) else [])
+            continue
+        if k == "j":
+            job = career.current_job(save)
+            if job is None:
+                print("  You're not on a job.")
+                continue
+            j = career.job_summary(save, job)
+            left = "no deadline" if j["left"] is None else f"{j['left'] // 60} h {j['left'] % 60:02d} min left"
+            print(f"  {career.JOB_KINDS[j['kind']]}: {j['cargo']}, from {j['from']} to {j['to']}, "
+                  f"{j['km']:,} km, {left}")
+            a = ask("[C] Cancel it (no fee)   [D] Remove the deadline   [Enter] Back").lower()[:1]
+            if a == "c":
+                try:
+                    how = career.cancel_job(save)
+                except ValueError as e:
+                    print(f"  {e}")
+                    continue
+                if how == "quick travel":
+                    print("  When the save loads, the game cancels it without penalty (\"Game change "
+                          "detected\") and shows its quick travel map: pick any visited city.")
+                else:
+                    print("  Cancelled: the job and the company trailer are removed; your truck stays put.")
+                done(["current job cancelled"])
+            elif a == "d" and j["left"] is not None:
+                career.remove_deadline(save)
+                done(["deadline of the current job removed"])
             continue
         if k == "q":
             try:

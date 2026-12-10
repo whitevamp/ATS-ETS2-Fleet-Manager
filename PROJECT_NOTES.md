@@ -1582,13 +1582,24 @@ Done:
   cancelled) and for saves without the field. Confirmed in ETS2 by the user (2026-12-09):
   "Game change detected" popup, the map twice (truck, then coach), both vehicles moved.
   ATS not tried yet.
+- Current job (career.current_job / job_kind / job_summary / cancel_job / remove_deadline).
+  Kinds from player_job: special != null -> special transport; company_truck set -> quick job;
+  company_trailer null -> cargo market (own trailer); else freight market / external contract.
+  The user's 370 saves (read-only scan 2026-12-09) had all four, plus ATS player_car_job (left alone).
+  Freight: Leon's in-game-tested way - current_job null, unhitch the company trailer (older
+  saves: player.assigned_trailer + assigned_trailer_connected; newer: player_vehicles.trailer,
+  stored_trailer_attached, stored_trailer_placements), then remove what is no longer reachable
+  from the economy unit (_reachable before minus after; the game refuses a second unit tree:
+  "There are multiple unit trees"). On an ATS copy: 26 units (job, 3 trailers, their parts).
+  Every real save scanned was exactly one tree. Other kinds: schedule_quick_travel (the game's
+  "Game change detected" cancels unfinished deliveries without penalty). Deadline: time_upper_limit
+  4294967295. NOT yet checked in game by the user: cancel (either way) and the deadline.
 
 Still open, smaller first:
 - "What will change" list before writing + a dry-run for the text menu (Yasser). The bottom bar
   and Write save dialog already list changes; a dry run is the new part.
 - Game settings in config.cfg: developer console, convoy size up to 128, with a backup first
   (truck-save-editor, TruckCraft).
-- Current job: cancel without the fee, or remove its deadline. Needs care with the job units.
 - Profile tools: back up a whole profile, copy one under a new name.
 - Plate editing: text and colour. truck-save-editor tested: colours work, except on the truck
   with the World of Trucks plate (the game puts that back).
@@ -1613,3 +1624,6 @@ freight-market jobs, undo/redo of everything, building a save from nothing, them
 - `--windows-console-mode=attach`: no console window from Explorer; from PowerShell --version and
   --diagnose print (the text may appear after the prompt). Diagnose shows "commit unknown" in
   the exe (no .git); the version identifies it.
+- README "Antivirus and verifying the download" lists SHA-256 of the zip and FleetManager.exe for
+  the current version: update them each release (`Get-FileHash` on both). 0.9.0: two
+  heuristic engines (Bkav Pro, DeepInstinct) flagged the zip, the major ones were clean (user).
