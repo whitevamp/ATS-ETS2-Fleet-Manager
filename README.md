@@ -443,6 +443,9 @@ Change parts on many vehicles at once.
     town, so between towns they're only roughly the game's (the roads are exact). Roads are
     drawn straight between the game's road points, so tight bends look a little angular.
     Map mods aren't read yet. **Save as image** works on it too (main roads and ferries).
+    Zoomed in, pins show toll gates, border crossings, weigh stations, agricultural checks
+    (ATS), ferry ports, company depots and secret roads, plus road numbers; the **Show on the
+    map** box turns each kind on or off (remembered). Hover a pin for what it is.
   - **Save as image** makes a PNG of all your garages with their names, to post on a forum
     or share: on the street map (roads and town names; needs the offline street map) or the
     outline map. **Normal** (up to about 3,000 px) or **Large** (twice as close, up to about
@@ -808,6 +811,8 @@ The backup made before the write lets you get your save back while the bug gets 
 - **[ts-map](https://github.com/dariowouters/ts-map)** by Dario Wouters (MIT): how the games'
   map files are laid out, used for the fleet map's Game map (towns, roads and ferries read
   from your own copy of the game) and the experimental `tools\game_map_probe.py`.
+- **[Lucide](https://lucide.dev)** icons (ISC licence, `fleet_manager\data\web\icons\LICENSE-lucide.txt`):
+  the Game map's pins.
 - **SCS Software**, for American Truck Simulator and Euro Truck Simulator 2. All game
   data the app uses (prices, parts, names, cities) is read from your own copy of the game.
   This app is a fan project. It is not made, supported or endorsed by SCS Software.

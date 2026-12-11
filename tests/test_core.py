@@ -2113,13 +2113,17 @@ def test_game_map(work):
     check(gamemap._svg_path([[[10, 20], [15, 10], [15, 10]]]) == "M10 20l5-10", "road lines become short path text")
     check(gamemap.ferry_path([[[0, 0], [10, 0], [20, 5]], [[30, 0], [20, 5], [10, 0]]]) == "M0 0l10 0 10 5M30 0l-10 5",
           "ferry stretches two routes share are drawn once (so the dashes show)")
+    check([gamemap.road_number(x) for x in ("d_a7", "is80", "us20", "toll_ico", "parking")] == ["A7", "I-80", "US 20", None, None],
+          "road number icons become their text")
+    check(len(gamemap._merge([[0, 0], [50, 50], [500, 0]], 100)) == 2, "icons close together count once")
     C = gamemap.CELL
     sq = gamemap._cells([[[10, 10], [20, 30]], [[C + 5, 0], [C + 50, 40], [C + 90, 80]], [[0, 0], [5, 5]]])
     check(len(sq) == 2 and sq[0][:4] == [0, 0, 20, 30] and sq[1][:4] == [C + 5, 0, C + 90, 80],
           "roads are grouped in squares, each with the box around it (the page shows the ones in view)")
     old, old_rd = gamemap.positions, gamemap.roads
     gamemap.positions = lambda g, rebuild=False: None
-    fake = {"over": "M0 0l1 1", "mid": [], "main": [[0, 0, 1, 1, "M0 0l1 1"]], "local": [], "ferries": [[[0, 0], [100, 100]]]}
+    fake = {"over": "M0 0l1 1", "mid": [], "main": [[0, 0, 1, 1, "M0 0l1 1"]], "local": [], "ferries": [[[0, 0], [100, 100]]],
+            "points": {"toll": [[5700, 0]], "ferry": [[0, 5700, "calais"]]}, "shields": [[0, 0, "A7"]]}
     gamemap.roads = lambda g, rebuild=False: fake
     try:
         page = fleetmap.build_html(s)
@@ -2130,6 +2134,9 @@ def test_game_map(work):
         check(d and d["towns"] and d["land"][0][1] == [1.0, 0.0], "game positions become page coordinates")
         check(d["roads"] == {"scale": fleetmap.GM_SCALE, "over": "M0 0l1 1", "mid": [], "main": fake["main"],
                              "local": [], "ferry": "M0 0l100 100"}, "the game's roads and ferries go to the page")
+        check(d["pins"]["toll"]["pts"] == [[1.0, 0.0, ""]] and d["pins"]["ferry"]["pts"][0][2] == "Calais"
+              and "<path" in d["pins"]["toll"]["icon"] and d["shields"] == [[0.0, 0.0, "A7"]],
+              "toll gates, ferry ports and road numbers go to the page with their icons")
         gamemap.roads = lambda g, rebuild=False: None
         check(fleetmap.game_map(s, fleetmap.fleet_map_data(s))["roads"] is None, "no roads read: Game map without them")
     finally:

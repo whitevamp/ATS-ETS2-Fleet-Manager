@@ -1725,6 +1725,21 @@ Still open, smaller first:
   dealer truck (store, handshake); recruit user-search (user-round-plus, users); secret_road
   route (key-round, lock-keyhole, eye-off). Pin colours per group: locations #3b82c4,
   collectibles #e08a2e, facilities #8b5cf6, services #3f9e6a, other #9aa0a6.
+  EASY PINS BUILT (2026-12-10, ROADS_VERSION 5): scan_roads also reads map overlay items
+  (type 18, kept when the node at +0x41 is real) -> points toll/border/weigh/agri (OVERLAY_KINDS,
+  grouped by _merge: border 300 m, others 100 m) and road numbers (road_number(): d_a7 -> A7,
+  is80 -> I-80, us20 -> US 20; grouped per text within 3 km); ferry ports from port_at; secret
+  roads = road flag byte +0x36 bit 0, chained, a pin per stretch, grouped within 4 km.
+  ETS2: toll 358 (online map 357), border 75 (58), weigh 29 (29), ferry 92, secret 238 (120:
+  stretches still break at junctions), road numbers 1,200; ATS: toll 34, agri 15, ferry 9,
+  secret 217, road numbers 1,209; ATS weigh stations aren't overlay items (prefabs, later).
+  Company depots from positions()["companies"] (1,886 / 2,186). fleetmap PIN_KINDS + _pins();
+  icons (Lucide svgs + LICENSE-lucide.txt) in fleet_manager/data/web/icons - the Nuitka build
+  must include that folder. Page: <symbol> pin per kind + <use> per point, sized in screen px
+  only when the zoom changes (pinsInView); shown below px 0.03 (depots 0.004, road numbers
+  0.008); "Show on the map" box (#layers) with counts, saved in localStorage fm_layers.
+  Also fixed: fit/resize/draw now wait for the map to have a size (a page opened in a
+  background tab got a NaN view). Not in Save as image yet. Next: the medium kinds (.ppd).
   FERRY CHECK (2026-12-10): the user saw the Helsinki/Liepaja-Travemunde line cross "land"
   between Rostock and Travemunde. The data is right (an online game map draws the same line):
   the routes' last way point is off Rostock and points straight at the Travemunde quay; the

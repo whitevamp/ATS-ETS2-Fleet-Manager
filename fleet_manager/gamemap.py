@@ -307,7 +307,8 @@ def _warp_outlines(game, cities):
 # way points between them from def/ferry/connection/*.sii (1/256 m).
 # Instead of following the item layouts (each a different, versioned size), roads and junctions
 # are found by their type number and kept only when nodes name them, which a stray match never is.
-ROADS_VERSION = 3
+ROADS_VERSION = 5
+OVERLAY_KINDS = {"toll_ico": "toll", "border_ico": "border", "weigh_ico": "weigh", "agri_check": "agri"}
 CELL = 8000           # road detail comes in squares of 8 km, so the page draws only those in view
 OVER_TOL = 300        # main roads for the zoomed-out map: points within 300 m dropped
 MID_TOL = 40          # ... and for half way in
@@ -476,6 +477,33 @@ def ferry_path(ferries):
     return _svg_path(lines)
 
 
+def _merge(pts, dist):
+    """Points closer than dist to one already kept are dropped (a border crossing has an icon
+    per lane / direction; a road number repeats along its road)."""
+    kept, grid = [], {}
+    for p in pts:
+        gx, gz = int(p[0] // dist), int(p[1] // dist)
+        near = [q for dx in (-1, 0, 1) for dz in (-1, 0, 1) for q in grid.get((gx + dx, gz + dz), ())]
+        if any(abs(q[0] - p[0]) < dist and abs(q[1] - p[1]) < dist and q[2:] == p[2:] for q in near):
+            continue
+        kept.append(p)
+        grid.setdefault((gx, gz), []).append(p)
+    return kept
+
+
+def road_number(tok):
+    """A road number icon's token -> its text: d_a7 -> A7, fr_e15 -> E15, is80 -> I-80,
+    us20 -> US 20, mt200 -> MT 200. None if it doesn't look like one."""
+    import re
+    m = re.fullmatch(r"(?:[a-z]{1,4}_)?([a-z]{1,3})(\d{1,4}[a-z]?)", tok or "")
+    if not m or tok.endswith("_ico"):
+        return None
+    if "_" in tok:
+        return (m.group(1) + m.group(2)).upper()
+    pre = {"is": "I-", "us": "US "}.get(m.group(1), m.group(1).upper() + " ")
+    return pre + m.group(2).upper()
+
+
 def _ferry_defs(game):
     """Ferry port names and connections ([port a, port b, [[x, z] way points]]) from the def files."""
     from .hashfs import HashFS
@@ -539,14 +567,25 @@ def scan_roads(game):
                 if it:
                     links.setdefault(it, set()).add(uid)
     ferry_ports, ferry_conns = _ferry_defs(game)
-    roads, junctions, port_at = [], [], {}
-    pats = {t: struct.pack("<I", t) for t in (3, 4, 19)}
+    roads, junctions, port_at, secret = [], [], {}, []
+    pats = {t: struct.pack("<I", t) for t in (3, 4, 18, 19)}
+    points = {k: [] for k in ("toll", "border", "weigh", "agri")}
+    shields = []
     for _, _, b in secs:
         L = len(b)
         for t, pat in pats.items():
             i = b.find(pat, 0x14)
             while i != -1 and i + 0x60 < L:
-                if t == 19:
+                if t == 18:
+                    if struct.unpack_from("<Q", b, i + 0x41)[0] in nodes:
+                        tok = token(struct.unpack_from("<Q", b, i + 0x39)[0])
+                        x, _, z = struct.unpack_from("<fff", b, i + 0x0C)
+                        kind = OVERLAY_KINDS.get(tok)
+                        if kind:
+                            points[kind].append([round(x), round(z)])
+                        elif road_number(tok):
+                            shields.append([round(x), round(z), road_number(tok)])
+                elif t == 19:
                     port = token(struct.unpack_from("<Q", b, i + 0x39)[0])
                     if port in ferry_ports and port not in port_at:
                         x, _, z = struct.unpack_from("<fff", b, i + 0x0C)
@@ -557,6 +596,8 @@ def scan_roads(game):
                     if ns:
                         if t == 3 and len(ns) == 2:
                             roads.append((*ns, bool(b[i + 0x37] & 2)))
+                            if b[i + 0x36] & 1:          # a secret road
+                                secret.append(tuple(ns))
                         elif t == 4:
                             x, _, z = struct.unpack_from("<fff", b, i + 0x0C)
                             junctions.append(((x, z), ns))
@@ -590,6 +631,16 @@ def scan_roads(game):
         if a in port_at and c in port_at:
             ferries.append([[round(v) for v in p] for p in [port_at[a]] + way + [port_at[c]]])
     out["ferries"] = ferries
+    for k in points:
+        points[k] = _merge(points[k], 300 if k == "border" else 100)
+    points["ferry"] = [[round(x), round(z), name] for name, (x, z) in sorted(port_at.items())]
+    points["secret"] = []
+    for ln in _chains(secret):      # one pin in the middle of each secret stretch
+        x, z = nodes[ln[len(ln) // 2]]
+        points["secret"].append([round(x), round(z)])
+    points["secret"] = _merge(points["secret"], 4000)
+    out["points"] = points
+    out["shields"] = _merge(shields, 3000)
     out["counts"] = {"nodes": len(nodes), "roads": len(roads), "junctions": len(junctions),
                      "ports": len(port_at)}
     return out

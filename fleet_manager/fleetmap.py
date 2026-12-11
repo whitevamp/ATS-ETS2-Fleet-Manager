@@ -100,6 +100,48 @@ def build_html(save, rows=None):
 GM_SCALE = 5700   # game metres per page "degree" on the Game map (similar size to the real map)
 
 
+# Game map pins: kind -> (label, group colour, Lucide icon file in data/web/icons)
+PIN_KINDS = {"toll": ("Toll gates", "#8b5cf6", "badge-euro"), "border": ("Border crossings", "#8b5cf6", "shield-check"),
+             "weigh": ("Weigh stations", "#8b5cf6", "scale"), "agri": ("Agri checks", "#8b5cf6", "wheat"),
+             "ferry": ("Ferry ports", "#3b82c4", "ship"), "company": ("Company depots", "#3b82c4", "factory"),
+             "secret": ("Secret roads", "#9aa0a6", "route")}
+
+
+def _icon(name):
+    """A Lucide icon's drawing (the inside of its <svg>)."""
+    import re
+    try:
+        s = (WEB / "icons" / f"{name}.svg").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return re.sub(r"(?s)^.*?<svg[^>]*>|</svg>\s*$", "", s).strip()
+
+
+def _pins(save, gp, rd):
+    """{kind: {'label', 'color', 'icon', 'pts': [[x, y, name], ...]}} in page units, and the
+    road numbers [[x, y, text]]."""
+    from . import gamemap
+    S = GM_SCALE
+    raw = {k: [[x, z, ""] for x, z, *_ in v] for k, v in rd.get("points", {}).items()}
+    raw["ferry"] = [[x, z, n.replace("_", " ").title()]
+                    for x, z, n in rd.get("points", {}).get("ferry", [])]
+    raw["company"] = []
+    for key, spots in gp.get("companies", {}).items():
+        co, _, city = key.partition(".")
+        name = f"{co.replace('_', ' ').title()} - {city_name(save.game, city)}"
+        raw["company"] += [[x, z, name] for x, z in spots]
+    out = {}
+    for k, (label, color, icon) in PIN_KINDS.items():
+        pts = raw.get(k) or []
+        if pts:
+            if k == "toll" and save.game == "ATS":
+                icon = "badge-dollar-sign"
+            out[k] = {"label": label, "color": color, "icon": _icon(icon),
+                      "pts": [[round(x / S, 4), round(z / S, 4), n] for x, z, n in pts]}
+    shields = [[round(x / S, 4), round(z / S, 4), s] for x, z, s in rd.get("shields", [])]
+    return out, shields
+
+
 def game_map(save, data):
     """The Game map mode's data: towns, garages and the warped outlines in the game's own layout,
     as page coordinates ([lat, lon]-shaped, so the page draws them like the real map). None when
@@ -123,11 +165,12 @@ def game_map(save, data):
         rd = gamemap.roads(save.game)
     except Exception:
         rd = None
-    roads = None
+    roads, pins, shields = None, {}, []
     if rd:
+        pins, shields = _pins(save, gp, rd)
         roads = {"scale": S, "over": rd["over"], "mid": rd["mid"], "main": rd["main"],
                  "local": rd["local"], "ferry": gamemap.ferry_path(rd["ferries"])}
-    return {"roads": roads, "towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
+    return {"roads": roads, "pins": pins, "shields": shields, "towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
             "garages": {gar["city"]: ll(*cities[gar["city"]]) for gar in data["garages"] if gar["city"] in cities},
             "land": [ring(r) for r in gp["land"]], "lines": [ring(r) for r in gp["lines"]],
             "version": gp.get("versions", [])}
@@ -311,6 +354,14 @@ _PAGE = r"""<!DOCTYPE html>
   .lbl { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--land); stroke-width: 3px;
          pointer-events: none; }
   #osm { position: absolute; inset: 0; display: none; }
+  #layers { position: absolute; left: 10px; top: 10px; z-index: 5; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 8px; padding: 6px 10px; font-size: 13px; max-width: 230px; }
+  #layers summary { cursor: pointer; font-weight: 600; }
+  #layers label { display: flex; gap: 6px; align-items: center; margin: 3px 0; cursor: pointer; }
+  #layers .n { margin-left: auto; color: var(--muted); }
+  .pin { cursor: pointer; }
+  .shield { font-size: 10px; font-weight: 700; fill: #fff; paint-order: stroke; stroke: #2f6b3a; stroke-width: 3px;
+            pointer-events: none; text-anchor: middle; }
   /* street map tiles are 256 px; on a 125% / 150% screen they land on part pixels and leave
      hairline gaps. Drawing each 1 px bigger makes neighbours overlap, and the background
      behind them is the map's own colour instead of Leaflet's light grey. */
@@ -372,6 +423,7 @@ _PAGE = r"""<!DOCTYPE html>
   </div>
 </header>
 <div id="mapwrap">
+  <details id="layers" hidden open><summary>Show on the map</summary><div id="layerlist"></div></details>
   <div id="imgdlg" class="dlg" hidden>
     <b>Save the map as an image</b>
     <div class="muted">A PNG of all your garages with their names, to post or share.</div>
@@ -487,6 +539,63 @@ for (const [lat, lon, name] of D.towns) {
   c.dataset.name = name;
   if (GMODE) { const t = add("text", {x: x, y: y, class: "tname"}, tnameG); t.textContent = name; }
 }
+// Game map pins (toll gates, borders, ...) and road numbers, each kind with its own toggle.
+// Sizes are in screen pixels, so they're set again only when the zoom changes.
+const pinKinds = [], PIN_MAX = {company: 0.004, shield: 0.008}, PIN_DEF = 0.03;
+let shieldG = null, pinPx = 0;
+const layersOn = (() => { try { return JSON.parse(localStorage.getItem("fm_layers")) || {}; } catch (e) { return {}; } })();
+if (GMODE && D.gm.pins) {
+  const defs = add("defs", {});
+  const list = [];
+  for (const [k, v] of Object.entries(D.gm.pins)) {
+    const sym = add("symbol", {id: "pin-" + k, viewBox: "0 0 40 50"}, defs);
+    sym.innerHTML = `<path d="M20 49C20 49 3 30 3 19A17 17 0 1 1 37 19C37 30 20 49 20 49Z" fill="${v.color}" stroke="#0006" stroke-width="1.5"/>` +
+      `<g transform="translate(9 8) scale(0.92)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${v.icon}</g>`;
+    const g = add("g", {class: "pin"});
+    for (const [x, y, name] of v.pts) {
+      const u = add("use", {href: "#pin-" + k}, g);
+      u.dataset.x = x; u.dataset.y = y; u.dataset.name = name ? v.label.replace(/s$/, "") + ": " + name : v.label.replace(/s$/, "");
+    }
+    g.addEventListener("mousemove", ev => ev.target.dataset.name && tip(ev, esc(ev.target.dataset.name)));
+    g.addEventListener("mouseleave", () => tip(null));
+    pinKinds.push({k, g, max: PIN_MAX[k] || PIN_DEF});
+    list.push([k, v.label, v.pts.length, v.color]);
+  }
+  if (D.gm.shields.length) {
+    shieldG = add("g", {class: "shield"});      // sizes go on the group, so not on each text
+    for (const [x, y, s] of D.gm.shields) { const t = add("text", {x, y}, shieldG); t.textContent = s; }
+    pinKinds.push({k: "shield", g: shieldG, max: PIN_MAX.shield});
+    list.push(["shield", "Road numbers", D.gm.shields.length, "#2f6b3a"]);
+  }
+  if (list.length) {
+    $("#layers").hidden = false;
+    $("#layerlist").innerHTML = list.map(([k, label, n, col]) => `<label><input type="checkbox" data-k="${k}"` +
+      `${layersOn[k] === false ? "" : " checked"}><span style="color:${col}">&#9679;</span> ${esc(label)}<span class="n">${n}</span></label>`).join("") +
+      '<div class="meta" style="font-size:11px">Shown when zoomed in. Icons: Lucide (ISC).</div>';
+    for (const cb of document.querySelectorAll("#layerlist input")) cb.addEventListener("change", () => {
+      layersOn[cb.dataset.k] = cb.checked;
+      try { localStorage.setItem("fm_layers", JSON.stringify(layersOn)); } catch (e) {}
+      pinPx = 0; draw();
+    });
+  }
+}
+function pinsInView(px) {
+  for (const p of pinKinds) {
+    const show = layersOn[p.k] !== false && px < p.max;
+    p.g.style.display = show ? "" : "none";
+    if (!show || p.px === px) continue;
+    p.px = px;
+    if (p.k === "shield") {
+      p.g.style.fontSize = 10 * px + "px"; p.g.style.strokeWidth = 3 * px + "px";
+      continue;
+    }
+    const w = 22 * px, h = 27.5 * px;
+    for (const u of p.g.children) {
+      u.setAttribute("x", u.dataset.x - w / 2); u.setAttribute("y", u.dataset.y - h);
+      u.setAttribute("width", w); u.setAttribute("height", h);
+    }
+  }
+}
 const garG = add("g", {}), lblG = add("g", {});
 const dots = new Map();
 for (const g of placed.sort((a, b) => count(b) - count(a))) {
@@ -507,6 +616,7 @@ townG.addEventListener("mouseleave", () => tip(null));
 // ---- pan and zoom (the viewBox, in projected degrees)
 let view;
 function fit(pts) {
+  if (!svg.clientWidth || !svg.clientHeight) { requestAnimationFrame(() => fit(pts)); return; }
   const xs = pts.map(p => P(p[0], p[1])[0]), ys = pts.map(p => P(p[0], p[1])[1]);
   const pad = 0.6, w = Math.max(...xs) - Math.min(...xs) + 2 * pad, h = Math.max(...ys) - Math.min(...ys) + 2 * pad;
   const r = svg.clientWidth / svg.clientHeight, W = Math.max(w, h * r), H = W / r;
@@ -521,10 +631,12 @@ function drawSoon() {        // many wheel steps come per frame: draw once, at t
 }
 function draw() {
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+  if (!svg.clientWidth || !svg.clientHeight || !view) return;   // not shown yet (a background tab)
   const px = view.w / svg.clientWidth;               // degrees per screen pixel
   for (const c of townG.children) c.setAttribute("r", 1.6 * px);
   const showLbl = px < 0.012;                          // names once zoomed in a bit
   roadsInView(px);
+  pinsInView(px);
   const showTown = px < 0.006;
   tnameG.style.display = showTown ? "" : "none";
   if (showTown) for (const t of tnameG.children) {
@@ -568,7 +680,7 @@ svg.addEventListener("pointerup", () => {
 });
 svg.addEventListener("click", () => { if (!drag || !drag.moved) show(null); });
 window.addEventListener("resize", () => {     // keep the middle where it was
-  if (!view || !svg.clientWidth) return;
+  if (!view || !svg.clientWidth || !svg.clientHeight || !isFinite(view.w)) return;
   const cx = view.x + view.w / 2, cy = view.y + view.h / 2, r = svg.clientWidth / svg.clientHeight;
   const w = Math.max(view.w, view.h * r), h = w / r;
   view = {x: cx - w / 2, y: cy - h / 2, w, h}; draw();
