@@ -1807,3 +1807,24 @@ freight-market jobs, undo/redo of everything, building a save from nothing, them
   heuristic engines (Bkav Pro, DeepInstinct) flagged the zip, the major ones were clean (user).
   The VirusTotal links (README top badge + one per file) are virustotal.com/gui/file/<sha256>:
   new hashes each release, so update the badge link and its count (2/72 for 0.9.0) too.
+
+## Future plan: move to C# + Avalonia (user, 2026-12-10) - NOT started
+Python + tkinter was the testing / prototyping platform; the app has grown big enough that a
+port is worth it later. Not now: finish features first, port when the design is settled
+(around 1.0), so it is a straight port with the tests as the check.
+- How: a NEW repo for the C# app; this Python repo gets archived on GitHub (Settings, General,
+  "Archive this repository": read-only, still public and downloadable).
+- Why C#, not C/C++: a ready UI framework (Avalonia, which the user has used a little), memory
+  safety for code that writes saves, near-C speed.
+- Gains: a modern UI; speed (map build 12-18 s -> seconds); compile-time type checks (bugs
+  caught before they reach a user's save); real multi-core work and a UI that stays smooth during
+  long jobs; less memory for the map data; better editor tools (refactor, find uses, debugger);
+  one self-contained .exe (fewer antivirus false alarms than PyInstaller); easy Windows / Steam
+  / registry access and the game's telemetry SDK (live truck data); same language as most truck
+  sim tools (ts-map is MIT C#: can be ported with credit); the map could be drawn in the app
+  window (GPU) instead of a browser tab.
+- Costs: a full rewrite (save read/write, decryption, HashFS, map, every tab, the tests); the
+  save code must earn trust again against real saves; slower to experiment than Python.
+- Port order idea: file layer first (SII parse/write, decrypt, HashFS, tokens) checked against
+  the Python output on the same saves, then read-only views, then the tools that write saves.
+  docs/GAME_FILE_FORMATS.md is the spec for the file layer.
