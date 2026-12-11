@@ -737,6 +737,8 @@ worked out about the games' files, for anyone building their own tools. It cover
 - ferry routes and the map scale;
 - save game facts (jobs, the GPS route, quick travel).
 
+The notes are under CC BY 4.0: free to copy and build on, with a credit.
+
 ---
 
 ## Fun facts about ATS and ETS2

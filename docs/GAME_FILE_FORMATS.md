@@ -10,8 +10,13 @@ other developers. The code that uses each part is named, so you can read it alon
   starting point for the map files. It supports the game up to 1.59, and several of its
   offsets are different in 1.62. Where this page differs from ts-map, this page is what we
   measured on 1.62.
-- **Licence:** like the rest of this repository. Facts about file layouts are free for anyone
-  to use; please credit this project and ts-map if it helped.
+- **Licence:** this document is under
+  [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+  You may copy, share, translate and build on it, also in commercial work, as long as you
+  credit "ATS-ETS2-Fleet-Manager (github.com/whitevamp/ATS-ETS2-Fleet-Manager)" and say if
+  you changed it. The app's code stays under the repository's own licence. The facts
+  themselves (offsets, layouts) are free for anyone to use in their own code. A credit to this
+  project and to ts-map is welcome but not required for that.
 
 All numbers are little-endian. `0x..` offsets are in bytes from the start of the thing named.
 
