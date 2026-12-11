@@ -1677,8 +1677,15 @@ Still open, smaller first:
   hidden until px < 0.012, town names (GMODE only) at px < 0.006. Save as image: Path2D of the
   same text (main + ferries). Checked in the browser on ETS2 + ATS save copies, overview, close
   up and picture. Not done: curves (roads are Hermite curves between nodes using node rotation;
-  we draw straight lines), map overlays/labels from the game, map mods, loading only what's in
-  view (the whole map is in the page, ~4.4 MB; fine so far).
+  we draw straight lines), map overlays/labels from the game, map mods.
+  SPEED FIX (2026-12-10, the user: "like a video game running at 1fps"): measured 300-1,200 ms a
+  frame, because the browser repainted every road on each move. Now (ROADS_VERSION 3): main
+  roads in 3 levels - "over" one path thinned 300 m (px >= 0.05), "mid" squares thinned 40 m
+  (down to px 0.008), "main" squares at 4 m; town streets "local" squares at px < 0.01. Squares
+  are 8 km (CELL; ETS2 ~310 per level, ATS ~245, biggest ~35 KB), each a <path> shown only when
+  its box is in view (+25% margin) at its level (roadsInView in draw()). Wheel zoom redraws once
+  per frame (drawSoon, requestAnimationFrame); dragging sets will-change: transform. Measured
+  after: ~12 ms a frame at every zoom at 1020 px wide. Page ~5.5 MB (all levels inside).
   Next: (a) fleetmap Game map mode with these positions (Leaflet CRS.Simple, z down), (b) the
   game-vs-real lines overlay, (c) cache per game version + map DLC (the Settings rebuild button),
   (d) map mods: their .scs/folders hold sectors too (needs the active mod list, mods.py has it).

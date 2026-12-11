@@ -2111,9 +2111,14 @@ def test_game_map(work):
     check(gamemap._thin([[0, 0], [50, 1], [100, 0], [100, 80]], 4) == [[0, 0], [100, 0], [100, 80]],
           "points that add nothing are dropped")
     check(gamemap._svg_path([[[10, 20], [15, 10], [15, 10]]]) == "M10 20l5-10", "road lines become short path text")
+    C = gamemap.CELL
+    sq = gamemap._cells([[[10, 10], [20, 30]], [[C + 5, 0], [C + 50, 40], [C + 90, 80]], [[0, 0], [5, 5]]])
+    check(len(sq) == 2 and sq[0][:4] == [0, 0, 20, 30] and sq[1][:4] == [C + 5, 0, C + 90, 80],
+          "roads are grouped in squares, each with the box around it (the page shows the ones in view)")
     old, old_rd = gamemap.positions, gamemap.roads
     gamemap.positions = lambda g, rebuild=False: None
-    gamemap.roads = lambda g, rebuild=False: {"main": "M0 0l1 1", "local": "", "ferries": [[[0, 0], [100, 100]]]}
+    fake = {"over": "M0 0l1 1", "mid": [], "main": [[0, 0, 1, 1, "M0 0l1 1"]], "local": [], "ferries": [[[0, 0], [100, 100]]]}
+    gamemap.roads = lambda g, rebuild=False: fake
     try:
         page = fleetmap.build_html(s)
         check('"gm":null' in page, "no game files: the page opens without a Game map")
@@ -2121,8 +2126,8 @@ def test_game_map(work):
                                                       "land": [[[0, 0], [5700, 0], [0, 5700]]], "lines": [], "versions": [907]}
         d = fleetmap.game_map(s, fleetmap.fleet_map_data(s))
         check(d and d["towns"] and d["land"][0][1] == [1.0, 0.0], "game positions become page coordinates")
-        check(d["roads"] == {"scale": fleetmap.GM_SCALE, "main": "M0 0l1 1", "local": "", "ferry": "M0 0l100 100"},
-              "the game's roads and ferries go to the page")
+        check(d["roads"] == {"scale": fleetmap.GM_SCALE, "over": "M0 0l1 1", "mid": [], "main": fake["main"],
+                             "local": [], "ferry": "M0 0l100 100"}, "the game's roads and ferries go to the page")
         gamemap.roads = lambda g, rebuild=False: None
         check(fleetmap.game_map(s, fleetmap.fleet_map_data(s))["roads"] is None, "no roads read: Game map without them")
     finally:

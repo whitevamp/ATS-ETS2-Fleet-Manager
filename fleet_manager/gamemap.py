@@ -307,7 +307,10 @@ def _warp_outlines(game, cities):
 # way points between them from def/ferry/connection/*.sii (1/256 m).
 # Instead of following the item layouts (each a different, versioned size), roads and junctions
 # are found by their type number and kept only when nodes name them, which a stray match never is.
-ROADS_VERSION = 1
+ROADS_VERSION = 3
+CELL = 8000           # road detail comes in squares of 8 km, so the page draws only those in view
+OVER_TOL = 300        # main roads for the zoomed-out map: points within 300 m dropped
+MID_TOL = 40          # ... and for half way in
 NODE_SIZE = 0x38
 
 
@@ -433,6 +436,24 @@ def _svg_path(lines):
     return "".join(out)
 
 
+def _cells(lines):
+    """Lines -> [[x0, z0, x1, z1, svg path], ...]: one per square they (mostly) fall in, with
+    the box around what's in it, so the page can show only the squares on screen."""
+    groups = {}
+    for ln in lines:
+        if len(ln) >= 2:
+            x, z = ln[len(ln) // 2]
+            groups.setdefault((int(x // CELL), int(z // CELL)), []).append(ln)
+    out = []
+    for key in sorted(groups):
+        g = groups[key]
+        xs = [p[0] for ln in g for p in ln]
+        zs = [p[1] for ln in g for p in ln]
+        out.append([math.floor(min(xs)), math.floor(min(zs)), math.ceil(max(xs)), math.ceil(max(zs)),
+                    _svg_path(g)])
+    return out
+
+
 def _ferry_defs(game):
     """Ferry port names and connections ([port a, port b, [[x, z] way points]]) from the def files."""
     from .hashfs import HashFS
@@ -473,8 +494,10 @@ def _ferry_defs(game):
 
 
 def scan_roads(game):
-    """{'main': svg path, 'local': svg path, 'ferries': [[[x, z], ...]]} in game metres.
-    'main' are the roads the map file marks as such (flag bit), 'local' the rest."""
+    """{'over': svg path, 'mid': cells, 'main': cells, 'local': cells, 'ferries': [[[x, z], ...]]}
+    in game metres. 'main' are the roads the map file marks as such (flag bit), 'local' the
+    rest; cells as _cells() makes them. 'over' (zoomed out) and 'mid' (half way in) are the
+    main roads with fewer points, bits shorter than the tolerance left out."""
     secs = list(_sector_files(game))
     if not secs:
         raise OSError(f"{storage.GAMES[game]['title']} isn't installed (base_map.scs not found)")
@@ -533,8 +556,13 @@ def scan_roads(game):
                 segs[local_node.get(n, True)].append((key, n))
     out = {}
     for loc, name in ((False, "main"), (True, "local")):
-        lines = [_thin([pts[n] for n in ln], 4) for ln in _chains(segs[loc])]
-        out[name] = _svg_path(lines)
+        full = [[pts[n] for n in ln] for ln in _chains(segs[loc])]
+        out[name] = _cells([_thin(ln, 4) for ln in full])
+        if not loc:
+            def size(ln):
+                return max(abs(p[0] - ln[0][0]) + abs(p[1] - ln[0][1]) for p in ln)
+            out["over"] = _svg_path([_thin(ln, OVER_TOL) for ln in full if size(ln) > OVER_TOL])
+            out["mid"] = _cells([_thin(ln, MID_TOL) for ln in full if size(ln) > MID_TOL])
     ferries = []
     for a, c, way in ferry_conns:
         if a in port_at and c in port_at:

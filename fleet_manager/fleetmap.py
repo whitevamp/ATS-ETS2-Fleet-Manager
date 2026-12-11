@@ -125,8 +125,8 @@ def game_map(save, data):
         rd = None
     roads = None
     if rd:
-        roads = {"scale": S, "main": rd["main"], "local": rd["local"],
-                 "ferry": gamemap._svg_path(rd["ferries"])}
+        roads = {"scale": S, "over": rd["over"], "mid": rd["mid"], "main": rd["main"],
+                 "local": rd["local"], "ferry": gamemap._svg_path(rd["ferries"])}
     return {"roads": roads, "towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
             "garages": {gar["city"]: ll(*cities[gar["city"]]) for gar in data["garages"] if gar["city"] in cities},
             "land": [ring(r) for r in gp["land"]], "lines": [ring(r) for r in gp["lines"]],
@@ -292,7 +292,7 @@ _PAGE = r"""<!DOCTYPE html>
   button.on { background: var(--dot); color: #fff; border-color: var(--dot); }
   #mapwrap { position: relative; overflow: hidden; background: var(--sea); }
   #map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-  #map.drag { cursor: grabbing; }
+  #map.drag { cursor: grabbing; will-change: transform; }
   .land { fill: var(--land); stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .state { fill: none; stroke: var(--state); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .town { fill: var(--town); }
@@ -446,14 +446,39 @@ const add = (tag, attrs, parent = vp) => {
 };
 add("path", {d: D.land.map(r => path(r, true)).join(""), class: "land"});
 if (D.lines.length) add("path", {d: D.lines.map(l => path(l, false)).join(""), class: "state"});
-// Game map: the game's roads (game metres, so drawn scaled down to page degrees) and ferries
+// Game map: the game's roads (game metres, so drawn scaled down to page degrees) and ferries.
+// Drawing every road at every move is far too slow, so: zoomed out, one path of the main roads
+// with few points; closer, squares of more detail, and only the squares on screen are shown.
 const RD = GMODE && D.gm.roads;
-let localRd = null;
+const cells = [];          // {el, box (page units), lvl, on}
+let overRd = null;
+// main roads: "over" while px >= LV.mid, "mid" squares down to LV.main, then full "main";
+// town streets ("local") below LV.local
+const LV = {mid: 0.05, main: 0.008, local: 0.01};
 if (RD) {
-  const rg = add("g", {transform: `scale(${1 / RD.scale})`});
-  localRd = add("path", {d: RD.local, class: "rd local"}, rg);
-  add("path", {d: RD.main, class: "rd main"}, rg);
+  const rg = add("g", {transform: `scale(${1 / RD.scale})`}), S = RD.scale;
+  const addCells = (list, lvl, cls) => { for (const [x0, z0, x1, z1, d] of list) {
+    const el = add("path", {d, class: "rd " + cls}, rg);
+    el.style.display = "none";
+    cells.push({el, box: [x0 / S, z0 / S, x1 / S, z1 / S], lvl, on: false});
+  } };
+  addCells(RD.local, "local", "local");
+  overRd = add("path", {d: RD.over, class: "rd main"}, rg);
+  addCells(RD.mid, "mid", "main");
+  addCells(RD.main, "main", "main");
   if (RD.ferry) add("path", {d: RD.ferry, class: "rd ferry"}, rg);
+}
+function roadsInView(px) {
+  if (!RD) return;
+  const lvl = px >= LV.mid ? "over" : px >= LV.main ? "mid" : "main";
+  overRd.style.display = lvl === "over" ? "" : "none";
+  const m = view.w * 0.25;   // a margin, so a short drag shows roads at the edges too
+  const x0 = view.x - m, x1 = view.x + view.w + m, y0 = view.y - m, y1 = view.y + view.h + m;
+  for (const c of cells) {
+    const want = (c.lvl === "local" ? px < LV.local : c.lvl === lvl) &&
+                 c.box[2] >= x0 && c.box[0] <= x1 && c.box[3] >= y0 && c.box[1] <= y1;
+    if (want !== c.on) { c.on = want; c.el.style.display = want ? "" : "none"; }
+  }
 }
 const townG = add("g", {}), tnameG = add("g", {});
 for (const [lat, lon, name] of D.towns) {
@@ -488,12 +513,18 @@ function fit(pts) {
   view = {x: (Math.min(...xs) + Math.max(...xs)) / 2 - W / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 - H / 2, w: W, h: H};
   draw();
 }
+let drawPending = false;
+function drawSoon() {        // many wheel steps come per frame: draw once, at the next frame
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(() => { drawPending = false; draw(); });
+}
 function draw() {
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
   const px = view.w / svg.clientWidth;               // degrees per screen pixel
   for (const c of townG.children) c.setAttribute("r", 1.6 * px);
   const showLbl = px < 0.012;                          // names once zoomed in a bit
-  if (localRd) localRd.style.display = px < 0.012 ? "" : "none";   // town streets when closer
+  roadsInView(px);
   const showTown = px < 0.006;
   tnameG.style.display = showTown ? "" : "none";
   if (showTown) for (const t of tnameG.children) {
@@ -515,7 +546,7 @@ svg.addEventListener("wheel", ev => {
   const mx = view.x + (ev.clientX - b.left) / b.width * view.w, my = view.y + (ev.clientY - b.top) / b.height * view.h;
   const w = Math.min(Math.max(view.w * f, 0.3), 200), s = w / view.w;
   view = {x: mx - (mx - view.x) * s, y: my - (my - view.y) * s, w: w, h: view.h * s};
-  draw();
+  drawSoon();
 }, {passive: false});
 let drag = null;
 svg.addEventListener("pointerdown", ev => { drag = {x: ev.clientX, y: ev.clientY, v: {...view}, moved: false};
@@ -906,7 +937,7 @@ function outlineImage(ctx, p) {
     const [ox, oy] = X(0, 0), f = p.s / RD.scale;
     ctx.setTransform(f, 0, 0, f, ox, oy);
     ctx.lineWidth = 1.2 / f; ctx.lineJoin = "round"; ctx.strokeStyle = v("--road");
-    ctx.stroke(new Path2D(RD.main));
+    ctx.stroke(new Path2D(RD.main.map(c => c[4]).join("")));
     if (RD.ferry) { ctx.strokeStyle = v("--ferry"); ctx.setLineDash([5 / f, 4 / f]); ctx.stroke(new Path2D(RD.ferry)); }
     ctx.restore();
   }
