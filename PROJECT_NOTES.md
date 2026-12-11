@@ -1714,6 +1714,17 @@ Still open, smaller first:
   (names: toll, border, weigh, agri_check, ferry, company, garage, service, dealer, recruit,
   fuel, parking, bus, viewpoint, photo, secret_road, city, capital). Our own drawings or a
   permissive icon set (Lucide ISC, Material Symbols Apache 2.0) - not MapGenie's icons.
+  Lucide picks, FIRST PICKS APPROVED by the user 2026-12-10 (repo in to_look_at/lucide, ISC: ship its LICENSE text with the icons; preview
+  page to_look_at/icon_preview.html, both gitignored), first pick / other choices:
+  city building (houses, building-complex); capital landmark (crown, star); garage warehouse
+  (house, map-pin-house); company factory (package, container, forklift); ferry ship (anchor,
+  ship-cargo); tunnel train-front-tunnel; bus bus-front; photo camera (aperture); viewpoint
+  binoculars (scan-eye, mountain); toll badge-euro / ATS badge-dollar-sign (ticket, coins);
+  border shield-check (flag, stamp); weigh scale (weight, gauge); agri_check wheat (sprout,
+  tractor); fuel fuel; parking bed-single (parking-meter, coffee); service wrench (hammer, cog);
+  dealer truck (store, handshake); recruit user-search (user-round-plus, users); secret_road
+  route (key-round, lock-keyhole, eye-off). Pin colours per group: locations #3b82c4,
+  collectibles #e08a2e, facilities #8b5cf6, services #3f9e6a, other #9aa0a6.
   FERRY CHECK (2026-12-10): the user saw the Helsinki/Liepaja-Travemunde line cross "land"
   between Rostock and Travemunde. The data is right (an online game map draws the same line):
   the routes' last way point is off Rostock and points straight at the Travemunde quay; the
