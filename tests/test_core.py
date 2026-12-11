@@ -2111,6 +2111,8 @@ def test_game_map(work):
     check(gamemap._thin([[0, 0], [50, 1], [100, 0], [100, 80]], 4) == [[0, 0], [100, 0], [100, 80]],
           "points that add nothing are dropped")
     check(gamemap._svg_path([[[10, 20], [15, 10], [15, 10]]]) == "M10 20l5-10", "road lines become short path text")
+    check(gamemap.ferry_path([[[0, 0], [10, 0], [20, 5]], [[30, 0], [20, 5], [10, 0]]]) == "M0 0l10 0 10 5M30 0l-10 5",
+          "ferry stretches two routes share are drawn once (so the dashes show)")
     C = gamemap.CELL
     sq = gamemap._cells([[[10, 10], [20, 30]], [[C + 5, 0], [C + 50, 40], [C + 90, 80]], [[0, 0], [5, 5]]])
     check(len(sq) == 2 and sq[0][:4] == [0, 0, 20, 30] and sq[1][:4] == [C + 5, 0, C + 90, 80],

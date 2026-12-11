@@ -454,6 +454,28 @@ def _cells(lines):
     return out
 
 
+def ferry_path(ferries):
+    """Ferry lines -> SVG path text, each stretch drawn once: routes that share way points
+    (Helsinki and Liepaja to Travemunde) would lie on top of each other and their dashes
+    fill each other's gaps, so the line looks solid."""
+    seen, lines = set(), []
+    for f in ferries:
+        cur = []
+        for a, b in zip(f, f[1:]):
+            a, b = tuple(a), tuple(b)
+            if (a, b) in seen or (b, a) in seen or a == b:
+                if len(cur) > 1:
+                    lines.append(cur)
+                cur = []
+                continue
+            seen.add((a, b))
+            cur = cur or [a]
+            cur.append(b)
+        if len(cur) > 1:
+            lines.append(cur)
+    return _svg_path(lines)
+
+
 def _ferry_defs(game):
     """Ferry port names and connections ([port a, port b, [[x, z] way points]]) from the def files."""
     from .hashfs import HashFS

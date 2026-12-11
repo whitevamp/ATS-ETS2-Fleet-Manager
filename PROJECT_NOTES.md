@@ -1686,6 +1686,42 @@ Still open, smaller first:
   its box is in view (+25% margin) at its level (roadsInView in draw()). Wheel zoom redraws once
   per frame (drawSoon, requestAnimationFrame); dragging sets will-change: transform. Measured
   after: ~12 ms a frame at every zoom at 1020 px wide. Page ~5.5 MB (all levels inside).
+  Dragging (the user: edges stay empty until it "catches up"): the page used to slide the
+  finished picture (CSS translate) while dragging and redraw on letting go, so the edges coming
+  in were blank. Now the view moves and draw() runs once per frame while dragging (drawSoon):
+  6-11 ms a frame, worst 25, at 1400x900, all zooms; Outline map drags the same way. If it's
+  ever not enough: the two online maps the user found (to_look_at/maps, ideas only, unknown
+  licences) both use ready-made 256 px tiles - Leaflet + PNG tiles, and MapLibre (WebGL) +
+  raster tiles - drawn once and then only slid. Our version of that: a Leaflet GridLayer with
+  CRS.Simple whose createTile draws the road squares into a canvas (Leaflet ships already).
+  The user (2026-12-10): "better, not perfect" - look at later (the tiles idea above).
+
+  ICONS + TOGGLES PLAN (asked 2026-12-10; the user may draw the icons while the sub is off):
+  pins like the online maps (to_look_at/maps), one Show/Hide toggle per kind with its count.
+  Easy - in the files we already read:
+   - map overlay items (type 18): icon token at +0x39, node uid at +0x41 (keep only if the node
+     is real), type byte at +0x36 (bit 0 + no token = parking, bit 4 = landmark/photo?).
+     ETS2 counts: toll_ico 368, border_ico 164 (per lane/direction: group nearby ones; the
+     online map has 58), weigh_ico 32; ATS: toll_ico 37, agri_check 15. Road number shields
+     (d_a7, fr_e15, us20, is80...) ~1,500+ per game: a "road numbers" layer.
+   - cities (labels done), company depots (scan() has 1,886 ETS2 / 2,186 ATS), ferry ports
+     (92 / 9), the player's garages (done), secret roads (road flag byte +0x36 bit 0, ~1,200).
+  Medium - need the prefab definitions (.ppd, like ts-map's TsPrefab spawn points): every
+  garage, service, truck dealer, recruitment agency, fuel station, rest/parking; bus stations
+  (bus stop items); viewpoints (cutscene items); photo trophies (check the landmark bit first).
+  Page: a group per kind, drawn only when zoomed in enough (like town names), toggles in the
+  side panel remembered in localStorage. Icons: one SVG per kind in fleet_manager/data/web/icons/
+  (names: toll, border, weigh, agri_check, ferry, company, garage, service, dealer, recruit,
+  fuel, parking, bus, viewpoint, photo, secret_road, city, capital). Our own drawings or a
+  permissive icon set (Lucide ISC, Material Symbols Apache 2.0) - not MapGenie's icons.
+  FERRY CHECK (2026-12-10): the user saw the Helsinki/Liepaja-Travemunde line cross "land"
+  between Rostock and Travemunde. The data is right (an online game map draws the same line):
+  the routes' last way point is off Rostock and points straight at the Travemunde quay; the
+  "land" is our stretched real coast, which between game towns is only rough. Checked all ETS2
+  lines: way points scale /256 matches the port items (one item per port); lines with far ends
+  just have few way points (Gdansk-Nynashamn has 1). Shared stretches made the dashes look
+  solid: ferry_path() now draws each stretch once. Idea: the game's own coast (that online map's
+  coast looks like it comes from the game's map picture) instead of the stretched real one.
   Next: (a) fleetmap Game map mode with these positions (Leaflet CRS.Simple, z down), (b) the
   game-vs-real lines overlay, (c) cache per game version + map DLC (the Settings rebuild button),
   (d) map mods: their .scs/folders hold sectors too (needs the active mod list, mods.py has it).

@@ -126,7 +126,7 @@ def game_map(save, data):
     roads = None
     if rd:
         roads = {"scale": S, "over": rd["over"], "mid": rd["mid"], "main": rd["main"],
-                 "local": rd["local"], "ferry": gamemap._svg_path(rd["ferries"])}
+                 "local": rd["local"], "ferry": gamemap.ferry_path(rd["ferries"])}
     return {"roads": roads, "towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
             "garages": {gar["city"]: ll(*cities[gar["city"]]) for gar in data["garages"] if gar["city"] in cities},
             "land": [ring(r) for r in gp["land"]], "lines": [ring(r) for r in gp["lines"]],
@@ -292,7 +292,7 @@ _PAGE = r"""<!DOCTYPE html>
   button.on { background: var(--dot); color: #fff; border-color: var(--dot); }
   #mapwrap { position: relative; overflow: hidden; background: var(--sea); }
   #map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-  #map.drag { cursor: grabbing; will-change: transform; }
+  #map.drag { cursor: grabbing; }
   .land { fill: var(--land); stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .state { fill: none; stroke: var(--state); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .town { fill: var(--town); }
@@ -555,18 +555,15 @@ svg.addEventListener("pointermove", ev => {
   if (!drag) return;
   const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
   if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; svg.classList.add("drag"); }
-  // slide the finished picture while dragging (redrawing every move makes the browser show
-  // seams), then draw it once at the new place when the button is let go
-  svg.style.transform = `translate(${dx}px, ${dy}px)`;
-  drag.dx = dx; drag.dy = dy;
+  if (!drag.moved) return;
+  // draw the map at its new place, once per frame, so the edges coming in are drawn too
+  // (sliding the finished picture instead left them empty until the button was let go)
+  const s = drag.v.w / svg.clientWidth;
+  view = {...drag.v, x: drag.v.x - dx * s, y: drag.v.y - dy * s};
+  drawSoon();
 });
 svg.addEventListener("pointerup", () => {
   svg.classList.remove("drag");
-  if (drag && drag.moved) {
-    const s = view.w / svg.clientWidth;
-    view = {...drag.v, x: drag.v.x - drag.dx * s, y: drag.v.y - drag.dy * s};
-    svg.style.transform = ""; draw();
-  }
   setTimeout(() => drag = null, 0);
 });
 svg.addEventListener("click", () => { if (!drag || !drag.moved) show(null); });
