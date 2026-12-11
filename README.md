@@ -69,6 +69,7 @@ how to set it up and use it.
 - [Updating the game data after a game or DLC update](#updating-the-game-data-after-a-game-or-dlc-update)
 - [Files the app creates](#files-the-app-creates)
 - [Running the tests](#running-the-tests)
+- [For developers: game file notes](#for-developers-game-file-notes)
 - [Fun facts about ATS and ETS2](#fun-facts-about-ats-and-ets2)
 - [Reporting bugs](#reporting-bugs)
 - [Credits](#credits)
@@ -725,6 +726,16 @@ real profiles.
 The test saves are **not included in the repo**: they are copies of my own saves. The tests
 expect them in `test_saves\` and in a `scripting_folder` next to the app folder, so they
 only run on my PC for now. The app itself doesn't need them.
+
+## For developers: game file notes
+
+[docs/GAME_FILE_FORMATS.md](docs/GAME_FILE_FORMATS.md) collects what this project has
+worked out about the games' files, for anyone building their own tools. It covers:
+- the archives and name tokens;
+- the map files (byte offsets of cities, roads, nodes, ferries and map icons, checked on
+  game 1.62);
+- ferry routes and the map scale;
+- save game facts (jobs, the GPS route, quick travel).
 
 ---
 
