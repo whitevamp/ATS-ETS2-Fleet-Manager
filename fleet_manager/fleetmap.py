@@ -119,7 +119,15 @@ def game_map(save, data):
     def ring(r):   # outline points are [lon, lat]
         return [[round(x / S, 4), round(-z / S, 4)] for x, z in r]
     cities = gp["cities"]
-    return {"towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
+    try:
+        rd = gamemap.roads(save.game)
+    except Exception:
+        rd = None
+    roads = None
+    if rd:
+        roads = {"scale": S, "main": rd["main"], "local": rd["local"],
+                 "ferry": gamemap._svg_path(rd["ferries"])}
+    return {"roads": roads, "towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
             "garages": {gar["city"]: ll(*cities[gar["city"]]) for gar in data["garages"] if gar["city"] in cities},
             "land": [ring(r) for r in gp["land"]], "lines": [ring(r) for r in gp["lines"]],
             "version": gp.get("versions", [])}
@@ -257,12 +265,14 @@ _PAGE = r"""<!DOCTYPE html>
     --bg: #f4f2ee; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #d9d5cc;
     --sea: #dfe8ee; --land: #f7f5f0; --border: #b9b2a3; --state: #d6d0c3;
     --dot: #1a5fb4; --hq: #c2410c; --warn: #b45309; --town: #b8b2a6; --sel: #111827;
+    --road: #c9a56a; --road2: #d9d3c6; --ferry: #4a86b8;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #16181b; --panel: #1f2226; --ink: #e8e6e3; --muted: #9aa0a6; --line: #33373d;
       --sea: #172028; --land: #24272b; --border: #4a4f56; --state: #34383e;
       --dot: #6aa6ff; --hq: #fb923c; --warn: #f59e0b; --town: #50555c; --sel: #ffffff;
+      --road: #8a7444; --road2: #3c4046; --ferry: #5b8fbf;
     }
   }
   * { box-sizing: border-box; }
@@ -286,6 +296,12 @@ _PAGE = r"""<!DOCTYPE html>
   .land { fill: var(--land); stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .state { fill: none; stroke: var(--state); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .town { fill: var(--town); }
+  .rd { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .rd.main { stroke: var(--road); stroke-width: 1.4; }
+  .rd.local { stroke: var(--road2); stroke-width: 1; }
+  .rd.ferry { stroke: var(--ferry); stroke-width: 1.4; stroke-dasharray: 5 4; }
+  .tname { font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: var(--land); stroke-width: 3px;
+           pointer-events: none; }
   .gar { fill: var(--dot); fill-opacity: .85; stroke: var(--panel); stroke-width: 1.5;
          vector-effect: non-scaling-stroke; cursor: pointer; }
   .gar.hq { fill: var(--hq); }
@@ -430,11 +446,21 @@ const add = (tag, attrs, parent = vp) => {
 };
 add("path", {d: D.land.map(r => path(r, true)).join(""), class: "land"});
 if (D.lines.length) add("path", {d: D.lines.map(l => path(l, false)).join(""), class: "state"});
-const townG = add("g", {});
+// Game map: the game's roads (game metres, so drawn scaled down to page degrees) and ferries
+const RD = GMODE && D.gm.roads;
+let localRd = null;
+if (RD) {
+  const rg = add("g", {transform: `scale(${1 / RD.scale})`});
+  localRd = add("path", {d: RD.local, class: "rd local"}, rg);
+  add("path", {d: RD.main, class: "rd main"}, rg);
+  if (RD.ferry) add("path", {d: RD.ferry, class: "rd ferry"}, rg);
+}
+const townG = add("g", {}), tnameG = add("g", {});
 for (const [lat, lon, name] of D.towns) {
   const [x, y] = P(lat, lon);
   const c = add("circle", {cx: x, cy: y, class: "town"}, townG);
   c.dataset.name = name;
+  if (GMODE) { const t = add("text", {x: x, y: y, class: "tname"}, tnameG); t.textContent = name; }
 }
 const garG = add("g", {}), lblG = add("g", {});
 const dots = new Map();
@@ -467,6 +493,13 @@ function draw() {
   const px = view.w / svg.clientWidth;               // degrees per screen pixel
   for (const c of townG.children) c.setAttribute("r", 1.6 * px);
   const showLbl = px < 0.012;                          // names once zoomed in a bit
+  if (localRd) localRd.style.display = px < 0.012 ? "" : "none";   // town streets when closer
+  const showTown = px < 0.006;
+  tnameG.style.display = showTown ? "" : "none";
+  if (showTown) for (const t of tnameG.children) {
+    t.style.fontSize = 11 * px + "px"; t.style.strokeWidth = 3 * px + "px";
+    t.setAttribute("dx", 4 * px); t.setAttribute("dy", -4 * px);
+  }
   for (const {c, t, g} of dots.values()) {
     const r = c.dataset.base * px;
     c.setAttribute("r", r);
@@ -566,8 +599,8 @@ function overview() {
     ${list.some(g => g.lat === null) ? '<div class="meta">* not on the map (town not in the list)</div>' : ""}
     ${away.length ? `<h3>Not in a garage (${away.length})</h3>` + away.map(v => veh(v) +
       (v.where ? `<div class="d" style="margin-top:-6px">${esc(v.where)}</div>` : "")).join("") : ""}
-    <div class="foot">${GMODE ? "Game map: towns and garages are where the game has them, read from your " +
-      "game's own map files. The coasts and borders are the real ones, stretched to fit the game's " +
+    <div class="foot">${GMODE ? "Game map: towns, garages, roads and ferries (dashed) are where the game has " +
+      "them, read from your game's own map files; zoom in for town streets and names. The coasts and borders are the real ones, stretched to fit the game's " +
       "layout town by town, so they're only roughly the game's. Map file layout learned from " +
       '<a href="https://github.com/dariowouters/ts-map" target="_blank" rel="noopener">ts-map</a> (Dario Wouters).<br>'
       : "Dots are at the real towns' positions, so a few sit a little off from the game's own map. "}
@@ -783,7 +816,8 @@ async function saveImage() {
     } else {
       outlineImage(ctx, p);
       at = g => { const [x, y] = P(g.lat, g.lon); return [PAD.l + (x - p.x0) * p.s, PAD.t + (y - p.y0) * p.s]; };
-      credit = "Outline: Natural Earth · Towns: GeoNames";
+      credit = GMODE ? "Game map: roads, ferries and towns from the game's map files · Outline: Natural Earth (stretched)"
+                     : "Outline: Natural Earth · Towns: GeoNames";
     }
     st.textContent = "Adding the garages...";
     overlay(ctx, p.W, p.H, at, credit, mode === "names");
@@ -867,6 +901,15 @@ function outlineImage(ctx, p) {
   ctx.lineJoin = "round";
   if (D.lines.length) { trace(D.lines, false); ctx.strokeStyle = v("--state"); ctx.lineWidth = 1; ctx.stroke(); }
   trace(D.land, true); ctx.strokeStyle = v("--border"); ctx.lineWidth = 1.2; ctx.stroke();
+  if (RD) {   // the game's main roads and ferries (paths in game metres)
+    ctx.save();
+    const [ox, oy] = X(0, 0), f = p.s / RD.scale;
+    ctx.setTransform(f, 0, 0, f, ox, oy);
+    ctx.lineWidth = 1.2 / f; ctx.lineJoin = "round"; ctx.strokeStyle = v("--road");
+    ctx.stroke(new Path2D(RD.main));
+    if (RD.ferry) { ctx.strokeStyle = v("--ferry"); ctx.setLineDash([5 / f, 4 / f]); ctx.stroke(new Path2D(RD.ferry)); }
+    ctx.restore();
+  }
   ctx.fillStyle = v("--town");
   for (const [lat, lon] of D.towns) {
     const [x, y] = X(lat, lon);

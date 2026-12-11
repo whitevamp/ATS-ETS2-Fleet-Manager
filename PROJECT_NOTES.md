@@ -1655,7 +1655,30 @@ Still open, smaller first:
   location.hash "#game" (the page reloads on switching; Street map is real-world only, so off
   in Game map, also in Save as image). Checked in the browser on ETS2 + ATS save copies.
   Next: game-vs-real lines overlay on the real map (the RubberSheet's pins), company depots
-  on the Game map, the Settings "Rebuild game map" button, map mods, then roads (stage 2).
+  on the Game map, the Settings "Rebuild game map" button, map mods.
+  ROADS + FERRIES BUILT (stage 2, 2026-12-10): gamemap.roads() / scan_roads(), own cache
+  cache/game_roads_<game>.json (ROADS_VERSION + the archive key). v907 facts found here (ts-map's
+  1.59 layout was wrong for these): NODE records are 0x38 bytes (not 0x34): u64 id, i32 x/y/z
+  /256 at +8, quaternion at +0x14, back item +0x24, forward item +0x2C, 4 more bytes. After the
+  items: u32 node count + nodes, then u32 count + u64 ids to EOF. Finding the table: from the
+  end (count vc with 8*vc bytes after), walk back over records whose quaternion is unit length,
+  take the LONGEST run whose count matches (a shorter match is a number inside the table: that
+  bug left whole sectors empty). Roads/junctions aren't walked by layout: items of type 3 / 4
+  are found by pattern and kept only when nodes name their uid (node back/forward item) - a
+  road has exactly 2 such nodes, a prefab 2+. Flag byte +0x37 bit 0x02: set on ~55% of roads;
+  looks like town streets / depot spurs vs through roads -> "local" (shown when zoomed in) /
+  "main". Junctions = spokes from the prefab's spot to its nodes (< 400 m away). Ferries: port
+  token at +0x39 of type 19 items (ports = def/ferry/*.sui names in def.scs + dlc archives);
+  lines = port, def/ferry/connection/*.sii connection_positions (/256), port. ETS2: 835k nodes,
+  258k roads, 75k junctions, 92 port items, 69 ferry lines; ATS: 903k / 225k / 85k / 4 lines;
+  ~6.5 s per game, cached 0.02 s. Page data: roads joined into lines (_chains), Douglas-Peucker
+  4 m (_thin), SVG path text in whole metres with relative steps (_svg_path): ETS2 main 1.5 MB +
+  local 2.0 MB, ATS 1.3 + 2.1 MB; the page draws them as 2 paths in a <g scale(1/5700)>, local
+  hidden until px < 0.012, town names (GMODE only) at px < 0.006. Save as image: Path2D of the
+  same text (main + ferries). Checked in the browser on ETS2 + ATS save copies, overview, close
+  up and picture. Not done: curves (roads are Hermite curves between nodes using node rotation;
+  we draw straight lines), map overlays/labels from the game, map mods, loading only what's in
+  view (the whole map is in the page, ~4.4 MB; fine so far).
   Next: (a) fleetmap Game map mode with these positions (Leaflet CRS.Simple, z down), (b) the
   game-vs-real lines overlay, (c) cache per game version + map DLC (the Settings rebuild button),
   (d) map mods: their .scs/folders hold sectors too (needs the active mod list, mods.py has it).

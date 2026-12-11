@@ -295,3 +295,288 @@ def _warp_outlines(game, cities):
     def ring(r):   # map data points are [lon, lat]
         return [[round(c, 1) for c in rs(p[1], p[0])] for p in r]
     return {"land": [ring(r) for r in m["land"]], "lines": [ring(r) for r in m["lines"]]}
+
+
+# ------------------------------------------------------------------ roads and ferries
+# Map file version 907, after the items: u32 node count, then nodes of 0x38 bytes each
+#   u64 id, i32 x, y, z (1/256 m) at +0x08, rotation (4 floats, a unit quaternion) at +0x14,
+#   u64 backward item at +0x24, u64 forward item at +0x2C
+# then u32 count and that many u64 ids, to the end of the file. A road (item type 3) joins the
+# two nodes that name it; a junction (type 4, prefab) is drawn as spokes from its spot to its
+# nodes; a ferry port (type 19) has its port token at +0x39. Ferry lines: the ports, with the
+# way points between them from def/ferry/connection/*.sii (1/256 m).
+# Instead of following the item layouts (each a different, versioned size), roads and junctions
+# are found by their type number and kept only when nodes name them, which a stray match never is.
+ROADS_VERSION = 1
+NODE_SIZE = 0x38
+
+
+def _sector_files(game):
+    """(archive, name, bytes) for every map sector file of the game."""
+    from .hashfs import HashFS
+    mapname = "europe" if game == "ETS2" else "usa"
+    for a in _archives(game):
+        try:
+            fs = HashFS(a)
+        except (OSError, ValueError):
+            continue
+        with fs:
+            try:
+                names = fs.listdir(f"map/{mapname}")
+            except (OSError, ValueError, KeyError):
+                continue
+            for n in names:
+                if n.endswith(".base"):
+                    b = fs.read(f"map/{mapname}/{n}")
+                    if b and len(b) >= 0x20:
+                        yield a, n, b
+
+
+def _is_node(b, r):
+    if r < 0x18 or r + NODE_SIZE > len(b):
+        return False
+    q = struct.unpack_from("<4f", b, r + 0x14)
+    return abs(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] - 1) < 0.01
+
+
+def node_table(b):
+    """(offset of the node count, count) in a sector file, found from its end, or None."""
+    L = len(b)
+    for vc in range(0, 100000):
+        p = L - 4 - 8 * vc
+        if p < 0x18:
+            break
+        if struct.unpack_from("<i", b, p)[0] != vc:
+            continue
+        k = 0
+        while _is_node(b, p - NODE_SIZE * (k + 1)):
+            k += 1
+        for n in range(k, -1, -1):     # the longest run whose count matches (a shorter
+            o = p - NODE_SIZE * n - 4  # match is a number inside the table)
+            if o >= 0x14 and struct.unpack_from("<i", b, o)[0] == n:
+                return o, n
+    return None
+
+
+def _chains(segs):
+    """Join segments (pairs of keys) into lines through the points only two of them share."""
+    adj = {}
+    for i, (a, b) in enumerate(segs):
+        adj.setdefault(a, []).append(i)
+        adj.setdefault(b, []).append(i)
+    used = [False] * len(segs)
+
+    def walk(n, i):
+        line = [n]
+        while True:
+            used[i] = True
+            a, b = segs[i]
+            n = b if a == n else a
+            line.append(n)
+            if len(adj[n]) != 2:
+                return line
+            nxt = [j for j in adj[n] if not used[j]]
+            if not nxt:
+                return line
+            i = nxt[0]
+    out = []
+    for n, ids in adj.items():
+        if len(ids) != 2:
+            for i in ids:
+                if not used[i]:
+                    out.append(walk(n, i))
+    for i in range(len(segs)):            # loops
+        if not used[i]:
+            out.append(walk(segs[i][0], i))
+    return out
+
+
+def _thin(pts, tol):
+    """Douglas-Peucker: drop points closer than tol to the line through their neighbours."""
+    if len(pts) < 3:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        i0, i1 = stack.pop()
+        (x0, z0), (x1, z1) = pts[i0], pts[i1]
+        dx, dz = x1 - x0, z1 - z0
+        L = math.hypot(dx, dz) or 1e-9
+        best, bi = -1.0, 0
+        for i in range(i0 + 1, i1):
+            e = abs((pts[i][0] - x0) * dz - (pts[i][1] - z0) * dx) / L
+            if e > best:
+                best, bi = e, i
+        if best > tol:
+            keep[bi] = True
+            stack += [(i0, bi), (bi, i1)]
+    return [p for p, k in zip(pts, keep) if k]
+
+
+def _svg_path(lines):
+    """Lines of [x, z] -> SVG path text in whole metres, steps relative ("M1 2l3-4 5 6")."""
+    out = []
+    for ln in lines:
+        if len(ln) < 2:
+            continue
+        x, z = round(ln[0][0]), round(ln[0][1])
+        s = [f"M{x} {z}l"]
+        steps = []
+        for p in ln[1:]:
+            nx, nz = round(p[0]), round(p[1])
+            if nx != x or nz != z:
+                steps.append(f"{nx - x} {nz - z}".replace(" -", "-"))
+                x, z = nx, nz
+        if steps:
+            out.append(s[0] + " ".join(steps).replace(" -", "-"))
+    return "".join(out)
+
+
+def _ferry_defs(game):
+    """Ferry port names and connections ([port a, port b, [[x, z] way points]]) from the def files."""
+    from .hashfs import HashFS
+    import re
+    root = _game_root(game)
+    archives = [root / "def.scs"] + sorted(root.glob("dlc_*.scs")) if root else []
+    ports, conns = set(), {}
+    for a in archives:
+        try:
+            fs = HashFS(a)
+        except (OSError, ValueError):
+            continue
+        with fs:
+            try:
+                names = fs.listdir("def/ferry")
+            except (OSError, ValueError, KeyError):
+                continue
+            ports |= {n.split(".")[0] for n in names if not n.startswith("/")}
+            try:
+                files = fs.listdir("def/ferry/connection")
+            except (OSError, ValueError, KeyError):
+                continue
+            for n in files:
+                text = (fs.read("def/ferry/connection/" + n) or b"").decode("utf-8", "replace")
+                m = re.search(r"ferry_connection\s*:\s*conn\.(\w+)\.(\w+)", text)
+                if not m:
+                    continue
+                pts = {}
+                for i, x, z in re.findall(r"connection_positions\[(\d+)\]\s*:\s*\(\s*(-?[\d.]+)\s*,\s*-?[\d.]+\s*,\s*(-?[\d.]+)", text):
+                    pts[int(i)] = [float(x) / 256, float(z) / 256]
+                pair = tuple(sorted(m.groups()))
+                way = [pts[i] for i in sorted(pts)]
+                if m.groups() != pair:
+                    way.reverse()
+                if pair not in conns or len(way) > len(conns[pair]):
+                    conns[pair] = way
+    return ports, [[a, b, w] for (a, b), w in conns.items()]
+
+
+def scan_roads(game):
+    """{'main': svg path, 'local': svg path, 'ferries': [[[x, z], ...]]} in game metres.
+    'main' are the roads the map file marks as such (flag bit), 'local' the rest."""
+    secs = list(_sector_files(game))
+    if not secs:
+        raise OSError(f"{storage.GAMES[game]['title']} isn't installed (base_map.scs not found)")
+    nodes, links = {}, {}
+    for _, _, b in secs:
+        nt = node_table(b)
+        if not nt:
+            continue
+        o, cnt = nt
+        for i in range(cnt):
+            r = o + 4 + NODE_SIZE * i
+            uid = struct.unpack_from("<Q", b, r)[0]
+            x, _, z = struct.unpack_from("<iii", b, r + 8)
+            back, fwd = struct.unpack_from("<QQ", b, r + 0x24)
+            nodes[uid] = (x / 256, z / 256)
+            for it in (back, fwd):
+                if it:
+                    links.setdefault(it, set()).add(uid)
+    ferry_ports, ferry_conns = _ferry_defs(game)
+    roads, junctions, port_at = [], [], {}
+    pats = {t: struct.pack("<I", t) for t in (3, 4, 19)}
+    for _, _, b in secs:
+        L = len(b)
+        for t, pat in pats.items():
+            i = b.find(pat, 0x14)
+            while i != -1 and i + 0x60 < L:
+                if t == 19:
+                    port = token(struct.unpack_from("<Q", b, i + 0x39)[0])
+                    if port in ferry_ports and port not in port_at:
+                        x, _, z = struct.unpack_from("<fff", b, i + 0x0C)
+                        if abs(x) < 1e6 and abs(z) < 1e6:
+                            port_at[port] = [x, z]
+                else:
+                    ns = links.get(struct.unpack_from("<Q", b, i + 4)[0])
+                    if ns:
+                        if t == 3 and len(ns) == 2:
+                            roads.append((*ns, bool(b[i + 0x37] & 2)))
+                        elif t == 4:
+                            x, _, z = struct.unpack_from("<fff", b, i + 0x0C)
+                            junctions.append(((x, z), ns))
+                i = b.find(pat, i + 1)
+    local_node = {}
+    for a, c, loc in roads:
+        for n in (a, c):
+            local_node[n] = local_node.get(n, True) and loc
+    segs = {False: [], True: []}
+    for a, c, loc in roads:
+        segs[loc].append((a, c))
+    pts = dict(nodes)
+    for k, ((x, z), ns) in enumerate(junctions):
+        key = ("j", k)
+        pts[key] = (x, z)
+        for n in ns:
+            nx, nz = nodes[n]
+            if abs(nx - x) < 400 and abs(nz - z) < 400:   # big prefabs (depots) only near nodes
+                segs[local_node.get(n, True)].append((key, n))
+    out = {}
+    for loc, name in ((False, "main"), (True, "local")):
+        lines = [_thin([pts[n] for n in ln], 4) for ln in _chains(segs[loc])]
+        out[name] = _svg_path(lines)
+    ferries = []
+    for a, c, way in ferry_conns:
+        if a in port_at and c in port_at:
+            ferries.append([[round(v) for v in p] for p in [port_at[a]] + way + [port_at[c]]])
+    out["ferries"] = ferries
+    out["counts"] = {"nodes": len(nodes), "roads": len(roads), "junctions": len(junctions),
+                     "ports": len(port_at)}
+    return out
+
+
+def _roads_file(game):
+    return sii.APP_DIR / "cache" / f"game_roads_{game.lower()}.json"
+
+
+_RMEM = {}
+
+
+def roads(game, rebuild=False):
+    """scan_roads() result, cached like positions(). None when the game files can't be read."""
+    key = [ROADS_VERSION] + _key(_archives(game))
+    if not rebuild and game in _RMEM and _RMEM[game]["key"] == key:
+        return _RMEM[game]
+    f = _roads_file(game)
+    if not rebuild:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            if d.get("key") == key:
+                _RMEM[game] = d
+                return d
+        except (OSError, ValueError):
+            pass
+    try:
+        d = scan_roads(game)
+    except OSError:
+        return None
+    if d["counts"]["roads"] < 100:       # a map file layout we don't know: no roads
+        return None
+    d["key"] = key
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
+    except OSError:
+        pass
+    _RMEM[game] = d
+    return d

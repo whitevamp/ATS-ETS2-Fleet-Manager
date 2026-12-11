@@ -2098,8 +2098,22 @@ def test_game_map(work):
     check(all(abs(v) < 1e7 for v in far), "far away points follow the single stretch (no fling)")
     s = SaveGame(copy_slot(ROOT / "test_saves" / "ets2_slot3", Path(work) / "gm"), "ETS2") \
         if (Path(work) / "gm").mkdir() is None else None
-    old = gamemap.positions
+    # a sector's node table, found from the file's end; one node's data holds the number 1,
+    # which must not be taken for the table's count
+    import struct
+    def node(uid, x, z, last=0):
+        return struct.pack("<Qiii4fQQi", uid, x * 256, 0, z * 256, 0.0, 0.0, 0.0, 1.0, 0, 0, last)
+    nodes = node(7, 10, 20) + node(8, 30, 40, last=1) + node(9, 50, 60)   # "1" just before node 9
+    sector = bytes(0x14) + b"\xaa" * 40 + struct.pack("<i", 3) + nodes + struct.pack("<iQ", 1, 7)
+    check(gamemap.node_table(sector) == (0x14 + 40, 3), "node table found whole, not from a number inside it")
+    lines = gamemap._chains([(1, 2), (2, 3), (3, 4), (3, 5)])
+    check(sorted(map(len, lines)) == [2, 2, 3], "road pieces join into lines up to the junctions")
+    check(gamemap._thin([[0, 0], [50, 1], [100, 0], [100, 80]], 4) == [[0, 0], [100, 0], [100, 80]],
+          "points that add nothing are dropped")
+    check(gamemap._svg_path([[[10, 20], [15, 10], [15, 10]]]) == "M10 20l5-10", "road lines become short path text")
+    old, old_rd = gamemap.positions, gamemap.roads
     gamemap.positions = lambda g, rebuild=False: None
+    gamemap.roads = lambda g, rebuild=False: {"main": "M0 0l1 1", "local": "", "ferries": [[[0, 0], [100, 100]]]}
     try:
         page = fleetmap.build_html(s)
         check('"gm":null' in page, "no game files: the page opens without a Game map")
@@ -2107,8 +2121,12 @@ def test_game_map(work):
                                                       "land": [[[0, 0], [5700, 0], [0, 5700]]], "lines": [], "versions": [907]}
         d = fleetmap.game_map(s, fleetmap.fleet_map_data(s))
         check(d and d["towns"] and d["land"][0][1] == [1.0, 0.0], "game positions become page coordinates")
+        check(d["roads"] == {"scale": fleetmap.GM_SCALE, "main": "M0 0l1 1", "local": "", "ferry": "M0 0l100 100"},
+              "the game's roads and ferries go to the page")
+        gamemap.roads = lambda g, rebuild=False: None
+        check(fleetmap.game_map(s, fleetmap.fleet_map_data(s))["roads"] is None, "no roads read: Game map without them")
     finally:
-        gamemap.positions = old
+        gamemap.positions, gamemap.roads = old, old_rd
 
 
 def test_diagnose(work):
