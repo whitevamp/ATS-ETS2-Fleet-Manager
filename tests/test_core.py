@@ -2084,6 +2084,33 @@ def test_current_job(work):
           and career._reachable(s.doc) == set(s.doc.units), "the job's GPS route is cleared (history kept)")
 
 
+def test_game_map(work):
+    print("\n== game map: tokens, rubber sheet, page data")
+    from fleet_manager import gamemap, fleetmap
+    check(gamemap.token(sum(gamemap._L.index(c) * 38 ** i for i, c in enumerate("berlin"))) == "berlin",
+          "SCS tokens decode (base 38)")
+    real = {"a": (50.0, 0.0), "b": (50.0, 10.0), "c": (55.0, 5.0), "d": (45.0, 5.0), "e": (51.0, 4.0)}
+    game = {"a": (0, 0), "b": (40000, 1000), "c": (20000, -30000), "d": (21000, 25000), "e": (15000, -2000)}
+    rs = gamemap.RubberSheet(real, game)
+    check(all(abs(rs(*real[c])[0] - game[c][0]) < 0.01 and abs(rs(*real[c])[1] - game[c][1]) < 0.01
+              for c in real), "every pin lands exactly on its game spot")
+    far = rs(80.0, -60.0)
+    check(all(abs(v) < 1e7 for v in far), "far away points follow the single stretch (no fling)")
+    s = SaveGame(copy_slot(ROOT / "test_saves" / "ets2_slot3", Path(work) / "gm"), "ETS2") \
+        if (Path(work) / "gm").mkdir() is None else None
+    old = gamemap.positions
+    gamemap.positions = lambda g, rebuild=False: None
+    try:
+        page = fleetmap.build_html(s)
+        check('"gm":null' in page, "no game files: the page opens without a Game map")
+        gamemap.positions = lambda g, rebuild=False: {"cities": {c: [1000.0, 2000.0] for c in fleetmap.map_data("ETS2")["cities"]},
+                                                      "land": [[[0, 0], [5700, 0], [0, 5700]]], "lines": [], "versions": [907]}
+        d = fleetmap.game_map(s, fleetmap.fleet_map_data(s))
+        check(d and d["towns"] and d["land"][0][1] == [1.0, 0.0], "game positions become page coordinates")
+    finally:
+        gamemap.positions = old
+
+
 def test_diagnose(work):
     print("\n== diagnose report")
     from fleet_manager import diagnose, __version__
@@ -2117,7 +2144,7 @@ if __name__ == "__main__":
         ledger.DB_PATH = Path(w) / "purchases.sqlite"  # never the real purchase record
         for i, (p, g) in enumerate(((ATS_FLEET, "ATS"), (ATS_SMALL, "ATS"), (ETS2, "ETS2"))):
             test_roundtrip(p, g)
-        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_quick_travel, test_current_job, test_diagnose, test_backup):
+        for t in (test_trucks, test_buy_upgrade, test_trailers, test_trailer_set, test_per_garage, test_sell, test_repair, test_fleet_overview, test_purchase_record, test_drivers, test_driver_gender, test_city_sort, test_driver_rating, test_agency_hire, test_dismiss_relocate, test_buy_with_drivers, test_copy_from_save, test_mods, test_mod_info, test_mod_list, test_mod_moves, test_mod_suggest, test_ets2, test_unlock, test_unlock_recruit, test_visit_cities, test_charge, test_loans, test_bank_locked, test_stock_truck_price, test_used, test_used_trailers, test_parts_map, test_swap, test_trailer_swap, test_trailer_region, test_trailer_body, test_cab_swap, test_cars_buses, test_motor_swap, test_career, test_stats_and_day, test_locked_screens, test_fuel_slot_checks, test_mod_versions, test_quick_travel, test_current_job, test_game_map, test_diagnose, test_backup):
             sub = Path(w) / t.__name__
             sub.mkdir()
             t(sub)

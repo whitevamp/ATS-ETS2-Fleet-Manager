@@ -90,10 +90,39 @@ def build_html(save, rows=None):
                 motors={k: sum(1 for _, kk in fleet.owned_motors(save) if kk == k) for k in ("car", "bus")},
                 title=f"{'American Truck Simulator' if g == 'ATS' else 'Euro Truck Simulator 2'}"
                       f"{' - ' + prof if prof else ''}",
-                made=datetime.now().strftime("%Y-%m-%d %H:%M"), offline=street_map_info(g))
+                made=datetime.now().strftime("%Y-%m-%d %H:%M"), offline=street_map_info(g),
+                gm=game_map(save, data))
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return (_PAGE.replace("%%TITLE%%", html.escape(data["title"]))
             .replace("%%DATA%%", blob))
+
+
+GM_SCALE = 5700   # game metres per page "degree" on the Game map (similar size to the real map)
+
+
+def game_map(save, data):
+    """The Game map mode's data: towns, garages and the warped outlines in the game's own layout,
+    as page coordinates ([lat, lon]-shaped, so the page draws them like the real map). None when
+    the game's map files can't be read."""
+    from . import gamemap
+    try:
+        gp = gamemap.positions(save.game)
+    except Exception:          # the fleet map must open anyway
+        gp = None
+    if not gp:
+        return None
+    S = GM_SCALE
+
+    def ll(x, z):
+        return [round(-z / S, 4), round(x / S, 4)]
+
+    def ring(r):   # outline points are [lon, lat]
+        return [[round(x / S, 4), round(-z / S, 4)] for x, z in r]
+    cities = gp["cities"]
+    return {"towns": [ll(*xz) + [city_name(save.game, c)] for c, xz in cities.items()],
+            "garages": {gar["city"]: ll(*cities[gar["city"]]) for gar in data["garages"] if gar["city"] in cities},
+            "land": [ring(r) for r in gp["land"]], "lines": [ring(r) for r in gp["lines"]],
+            "version": gp.get("versions", [])}
 
 
 def write_map(save, rows=None, path=None):
@@ -321,6 +350,7 @@ _PAGE = r"""<!DOCTYPE html>
     <span class="seg">
       <button id="outline" class="on" title="The outline map (states / countries)">Outline map</button>
       <button id="street" title="A street map (offline when downloaded, else OpenStreetMap online)">Street map</button>
+      <button id="game" title="The game's own layout: towns where the game has them, read from your game's map files">Game map</button>
     </span>
     <button id="img" title="Save a picture of all your garages with their names, to share">Save as image</button>
   </div>
@@ -360,6 +390,12 @@ _PAGE = r"""<!DOCTYPE html>
 "use strict";
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = s => document.querySelector(s);
+// Game map mode (#game): the same picture from the game's own positions, before anything is drawn
+const GMODE = location.hash === "#game" && !!D.gm;
+if (GMODE) {
+  D.towns = D.gm.towns; D.land = D.gm.land; D.lines = D.gm.lines;
+  for (const g of D.garages) { const p = D.gm.garages[g.city]; g.lat = p ? p[0] : null; g.lon = p ? p[1] : null; }
+}
 const NS = "http://www.w3.org/2000/svg";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const money = n => D.money + Math.round(n).toLocaleString("en-US");
@@ -378,7 +414,7 @@ $("#sum").textContent = `${D.garages.length} garages, ${nT} trucks and ${nR} tra
 
 // ---- projection: degrees, x squeezed by cos(middle latitude) so shapes look right
 const lats = D.towns.map(t => t[0]), lons = D.towns.map(t => t[1]);
-const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, k = Math.cos(lat0 * Math.PI / 180);
+const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, k = GMODE ? 1 : Math.cos(lat0 * Math.PI / 180);
 const P = (lat, lon) => [lon * k, -lat];
 
 const svg = $("#map"), vp = $("#vp");
@@ -530,7 +566,11 @@ function overview() {
     ${list.some(g => g.lat === null) ? '<div class="meta">* not on the map (town not in the list)</div>' : ""}
     ${away.length ? `<h3>Not in a garage (${away.length})</h3>` + away.map(v => veh(v) +
       (v.where ? `<div class="d" style="margin-top:-6px">${esc(v.where)}</div>` : "")).join("") : ""}
-    <div class="foot">Dots are at the real towns' positions, so a few sit a little off from the game's own map.
+    <div class="foot">${GMODE ? "Game map: towns and garages are where the game has them, read from your " +
+      "game's own map files. The coasts and borders are the real ones, stretched to fit the game's " +
+      "layout town by town, so they're only roughly the game's. Map file layout learned from " +
+      '<a href="https://github.com/dariowouters/ts-map" target="_blank" rel="noopener">ts-map</a> (Dario Wouters).<br>'
+      : "Dots are at the real towns' positions, so a few sit a little off from the game's own map. "}
     ${esc(D.source)} <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>,
     <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>.</div>`;
   for (const r of document.querySelectorAll(".list .row"))
@@ -562,8 +602,17 @@ function mode(street) {
   if (street && !osm) loadOsm();
   if (street && osm) osm.invalidateSize();
 }
-$("#street").addEventListener("click", () => mode(true));
-$("#outline").addEventListener("click", () => mode(false));
+function setGame(on) {   // the Game map uses other positions for everything: draw the page again
+  if (on === GMODE) { if (!on) mode(false); return; }
+  location.hash = on ? "#game" : "";
+  location.reload();
+}
+$("#street").addEventListener("click", () => GMODE ? (sessionStorage.street = "1", setGame(false)) : mode(true));
+$("#outline").addEventListener("click", () => setGame(false));
+$("#game").addEventListener("click", () => setGame(true));
+if (!D.gm) { $("#game").disabled = true; $("#game").title = "The game's map files couldn't be read"; }
+if (GMODE) { $("#game").classList.add("on"); $("#outline").classList.remove("on"); }
+if (!GMODE && sessionStorage.street) { delete sessionStorage.street; setTimeout(() => mode(true), 0); }
 let libsP = null;
 function libs() {   // Leaflet and the offline map's drawing code come from the app itself (no internet needed)
   if (!libsP) {
@@ -628,7 +677,7 @@ const MX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;   // web map pixels at 
 const MY = (lat, z) => { const s = Math.sin(lat * Math.PI / 180);
                          return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z; };
 const imgPts = () => placed.length ? placed.map(g => [g.lat, g.lon]) : D.towns.map(t => [t[0], t[1]]);
-const canStreet = () => location.protocol !== "file:" && !!D.offline;
+const canStreet = () => !GMODE && location.protocol !== "file:" && !!D.offline;   // not on the Game map
 
 function streetBox(z, minW, minH) {
   const pts = imgPts(), xs = pts.map(p => MX(p[1], z)), ys = pts.map(p => MY(p[0], z));

@@ -1645,6 +1645,17 @@ Still open, smaller first:
   holbrook, hornbrook, oakdale, pajarito, san_rafael) nowhere in the map files: in the game's city
   list but not placed. After a game update, check the "base versions" line the probe prints; a
   new number can move offsets (as the company tokens did after 1.59).
+  GAME MAP MODE BUILT (2026-12-10): fleet_manager/gamemap.py (scan = the probe's method; cached in
+  cache/game_map_<game>.json keyed by CACHE_VERSION + each archive's name/size/mtime; None when
+  < 10 cities found, i.e. a layout we don't know -> no Game map button). RubberSheet: real
+  lat/lon -> local km plane -> Delaunay (Bowyer-Watson) over the shared cities + a frame of 16
+  anchors placed by the least-squares affine, grid index for point lookup; pins exact (0.00 m).
+  fleetmap.game_map() turns game (x, z) into page "degrees" (GM_SCALE 5700 game m each:
+  lat = -z/S, lon = x/S) so the page draws it with its existing code; page flag GMODE from
+  location.hash "#game" (the page reloads on switching; Street map is real-world only, so off
+  in Game map, also in Save as image). Checked in the browser on ETS2 + ATS save copies.
+  Next: game-vs-real lines overlay on the real map (the RubberSheet's pins), company depots
+  on the Game map, the Settings "Rebuild game map" button, map mods, then roads (stage 2).
   Next: (a) fleetmap Game map mode with these positions (Leaflet CRS.Simple, z down), (b) the
   game-vs-real lines overlay, (c) cache per game version + map DLC (the Settings rebuild button),
   (d) map mods: their .scs/folders hold sectors too (needs the active mod list, mods.py has it).

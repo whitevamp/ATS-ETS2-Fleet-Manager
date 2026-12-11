@@ -432,7 +432,14 @@ Change parts on many vehicles at once.
   for its trucks and trailers: driver, stars, km, damage, repair, sale value and Total Restore.
   Search by city, truck or plate; scroll to zoom and drag to move.
   - It is one page (`cache\fleet_map_<game>.html`) and works offline.
-  - **Outline map / Street map** switch between the two; **Show all** zooms out to the whole map.
+  - **Outline map / Street map / Game map** switch between them; **Show all** zooms out to the
+    whole map.
+  - **Game map** shows the game's own layout, like its in-game map: every town and garage
+    where the game has it, read from your game's own map files (base map and map DLC; about
+    a second the first time, then remembered until the game's map files change). Iceland sits
+    off Scotland, the UK and Scandinavia are pulled in, and so on. The coasts and borders are
+    the real ones stretched to fit the game's layout town by town, so between towns they're
+    only roughly the game's. Map mods aren't read yet. **Save as image** works on it too.
   - **Save as image** makes a PNG of all your garages with their names, to post on a forum
     or share: on the street map (roads and town names; needs the offline street map) or the
     outline map. **Normal** (up to about 3,000 px) or **Large** (twice as close, up to about
