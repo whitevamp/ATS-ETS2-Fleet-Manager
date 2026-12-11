@@ -1740,6 +1740,29 @@ Still open, smaller first:
   0.008); "Show on the map" box (#layers) with counts, saved in localStorage fm_layers.
   Also fixed: fit/resize/draw now wait for the map to have a size (a page opened in a
   background tab got a NaN view). Not in Save as image yet. Next: the medium kinds (.ppd).
+  ROAD SHAPE BUGS (the user's screenshot, 2026-12-10, close zoom): (1) SPIKES = our junction
+  spokes: we draw prefab item spot -> each of its nodes; for big prefabs the item's spot is the
+  prefab's origin (a corner), not its middle, so spokes stick out and back. Fix: draw the real
+  lanes from the prefab definitions (.ppd curves / nav nodes, ts-map TsPrefab) - same reader the
+  medium pins need. Stopgap: skip spokes longer than ~30 m (gaps instead of spikes). (2) ANGULAR
+  bends: roads drawn straight node to node. Fix: Hermite curve per road using each node's
+  heading (quaternion at node +0x14; ts-map TsRoadLook.Hermite, tangent length = node distance),
+  a few points per road before _thin. Check the quaternion order against neighbouring nodes.
+  DONE same day (ROADS_VERSION 6): _heading() reads the quaternion as (w, x, y, z) - lines up
+  with the road 95% vs 66% for (x, y, z, w); _curve() draws each road as a Hermite curve from
+  the two nodes' headings (tangent length = node distance, a point per 25 m, max 10, then
+  _thin); spokes only when < SPOKE_MAX 40 m. Interchanges look right; big junctions now show
+  small gaps until their lanes are read from the .ppd files. Road build ~12 s for ETS2 (was 7).
+  ROADS_VERSION 7 (the user still saw small V "flags" and polygon bends at the closest zoom):
+  spokes now go to the MIDDLE of the junction's nodes (the item's spot is its origin, often a
+  corner) and up to 60 m; curves sampled every 8 m (max 24) and "main"/"local" thinned at 1.5 m
+  (was 4). ETS2 main 1.76 MB + local 2.47 MB, page ~6.3 MB, first build ~18 s.
+  Still ours, not the game's (the user checked against the online map): (a) a sharp ">" where a
+  connector meets a road = 3 road ends joined at a junction's middle; (b) company depot pins sit
+  ~100-200 m off the yard (Euroacres, Travemunde): the company item (type 6) links its prefab
+  at +0x41 (within ~15 m), but a prefab's spot is its ORIGIN (entrance/corner), while the online
+  map centres the logo on the yard. Both need the .ppd reader (prefab lanes + its outline /
+  spawn points): then pin = middle of the prefab's drawn area, junctions = real lanes.
   FERRY CHECK (2026-12-10): the user saw the Helsinki/Liepaja-Travemunde line cross "land"
   between Rostock and Travemunde. The data is right (an online game map draws the same line):
   the routes' last way point is off Rostock and points straight at the Travemunde quay; the

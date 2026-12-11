@@ -307,7 +307,8 @@ def _warp_outlines(game, cities):
 # way points between them from def/ferry/connection/*.sii (1/256 m).
 # Instead of following the item layouts (each a different, versioned size), roads and junctions
 # are found by their type number and kept only when nodes name them, which a stray match never is.
-ROADS_VERSION = 5
+ROADS_VERSION = 7
+SPOKE_MAX = 60     # junction spokes (to the middle of its road ends) longer than this are left out
 OVERLAY_KINDS = {"toll_ico": "toll", "border_ico": "border", "weigh_ico": "weigh", "agri_check": "agri"}
 CELL = 8000           # road detail comes in squares of 8 km, so the page draws only those in view
 OVER_TOL = 300        # main roads for the zoomed-out map: points within 300 m dropped
@@ -504,6 +505,38 @@ def road_number(tok):
     return pre + m.group(2).upper()
 
 
+def _heading(q):
+    """A node's rotation (quaternion w, x, y, z) -> the way it faces on the map (x, z)."""
+    w, x, y, z = q
+    vx, vz = -2 * (x * z + w * y), -(1 - 2 * (x * x + y * y))
+    L = math.hypot(vx, vz)
+    return (vx / L, vz / L) if L > 1e-6 else None
+
+
+def _curve(line, pts, heads):
+    """A chain of node keys -> points, each road between two nodes drawn as the game does:
+    a Hermite curve leaving and arriving along the nodes' headings."""
+    out = [pts[line[0]]]
+    for a, b in zip(line, line[1:]):
+        (ax, az), (bx, bz) = pts[a], pts[b]
+        dx, dz = bx - ax, bz - az
+        L = math.hypot(dx, dz)
+        ha, hb = heads.get(a), heads.get(b)
+        n = min(24, int(L / 8))
+        if ha and hb and n:
+            if ha[0] * dx + ha[1] * dz < 0:
+                ha = (-ha[0], -ha[1])
+            if hb[0] * dx + hb[1] * dz < 0:
+                hb = (-hb[0], -hb[1])
+            for i in range(1, n + 1):
+                s = i / (n + 1)
+                h00, h10, h01, h11 = 2*s**3 - 3*s*s + 1, s**3 - 2*s*s + s, -2*s**3 + 3*s*s, s**3 - s*s
+                out.append((h00 * ax + h10 * L * ha[0] + h01 * bx + h11 * L * hb[0],
+                            h00 * az + h10 * L * ha[1] + h01 * bz + h11 * L * hb[1]))
+        out.append(pts[b])
+    return out
+
+
 def _ferry_defs(game):
     """Ferry port names and connections ([port a, port b, [[x, z] way points]]) from the def files."""
     from .hashfs import HashFS
@@ -551,7 +584,7 @@ def scan_roads(game):
     secs = list(_sector_files(game))
     if not secs:
         raise OSError(f"{storage.GAMES[game]['title']} isn't installed (base_map.scs not found)")
-    nodes, links = {}, {}
+    nodes, links, heads = {}, {}, {}
     for _, _, b in secs:
         nt = node_table(b)
         if not nt:
@@ -563,6 +596,7 @@ def scan_roads(game):
             x, _, z = struct.unpack_from("<iii", b, r + 8)
             back, fwd = struct.unpack_from("<QQ", b, r + 0x24)
             nodes[uid] = (x / 256, z / 256)
+            heads[uid] = _heading(struct.unpack_from("<4f", b, r + 0x14))
             for it in (back, fwd):
                 if it:
                     links.setdefault(it, set()).add(uid)
@@ -612,15 +646,18 @@ def scan_roads(game):
     pts = dict(nodes)
     for k, ((x, z), ns) in enumerate(junctions):
         key = ("j", k)
+        # the junction's spot is its origin, often a corner: join its road ends at their middle
+        x = sum(nodes[n][0] for n in ns) / len(ns)
+        z = sum(nodes[n][1] for n in ns) / len(ns)
         pts[key] = (x, z)
         for n in ns:
             nx, nz = nodes[n]
-            if abs(nx - x) < 400 and abs(nz - z) < 400:   # big prefabs (depots) only near nodes
+            if math.hypot(nx - x, nz - z) < SPOKE_MAX:     # a big junction's spot is a corner
                 segs[local_node.get(n, True)].append((key, n))
     out = {}
     for loc, name in ((False, "main"), (True, "local")):
-        full = [[pts[n] for n in ln] for ln in _chains(segs[loc])]
-        out[name] = _cells([_thin(ln, 4) for ln in full])
+        full = [_curve(ln, pts, heads) for ln in _chains(segs[loc])]
+        out[name] = _cells([_thin(ln, 1.5) for ln in full])
         if not loc:
             def size(ln):
                 return max(abs(p[0] - ln[0][0]) + abs(p[1] - ln[0][1]) for p in ln)
